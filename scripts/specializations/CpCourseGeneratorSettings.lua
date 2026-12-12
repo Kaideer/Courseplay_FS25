@@ -51,6 +51,8 @@ function CpCourseGeneratorSettings.registerEventListeners(vehicleType)
     SpecializationUtil.registerEventListener(vehicleType, "onCpUnitChanged", CpCourseGeneratorSettings)
     SpecializationUtil.registerEventListener(vehicleType, "onReadStream", CpCourseGeneratorSettings)
     SpecializationUtil.registerEventListener(vehicleType, "onWriteStream", CpCourseGeneratorSettings)
+    SpecializationUtil.registerEventListener(vehicleType, "onReadUpdateStream", CpCourseGeneratorSettings)
+    SpecializationUtil.registerEventListener(vehicleType, "onWriteUpdateStream", CpCourseGeneratorSettings)
 end
 function CpCourseGeneratorSettings.registerFunctions(vehicleType)
     SpecializationUtil.registerFunction(vehicleType, 'getCourseGeneratorSettings', CpCourseGeneratorSettings.getSettings)
@@ -95,6 +97,7 @@ end
 
 function CpCourseGeneratorSettings:onLoad(savegame)
     local spec = CpCourseGeneratorSettings.getSpec(self) 
+    spec.turningRadiusDirtyFlag = self:getNextDirtyFlag()
 
     --- Clones the generic settings to create different settings containers for each vehicle. 
     CpSettingsUtil.cloneSettingsTable(spec,CpCourseGeneratorSettings.settings,self,CpCourseGeneratorSettings)
@@ -106,10 +109,60 @@ function CpCourseGeneratorSettings:onLoad(savegame)
     CpCourseGeneratorSettings.loadSettings(self,savegame)
 end
 
---- Apply auto work width after everything is loaded.
+-- Display the minimum conservatively so 10.04 m cannot yield a warning
+-- comparing two identical 10.0 m labels. Planning keeps its exact value.
+local function minimumRadiusText(radius)
+    return AIParameterSettingList.getDistanceText(math.ceil(radius * 10) / 10)
+end
+
+-- Only change the per-vehicle labels. The setting's data table is shared by all vehicles.
+local function updateTurningRadiusTexts(spec)
+    if not spec.requiredTurningRadius then return end
+    local requiredText = minimumRadiusText(spec.requiredTurningRadius)
+    local mode, manual = spec.autoTurningRadius, spec.turningRadius
+    mode.texts[2] = string.format('%s (%s)', mode.data.texts[2], requiredText)
+    local warning = g_i18n:getText('CP_vehicle_courseGeneratorSetting_turningRadius_tooSmall')
+    for i, radius in ipairs(manual.values) do
+        local text = AIParameterSettingList.getDistanceText(radius)
+        manual.texts[i] = radius < spec.requiredTurningRadius and string.format(warning, text, requiredText) or text
+    end
+end
+
+-- AIUtil measures the whole attachment tree. GIANTS' getMaxToolRadius is server-only,
+-- so clients use the server measurement instead of replacing it with a tractor-only estimate.
+local function refreshTurningRadius(vehicle, spec)
+    if vehicle.isServer or not spec.requiredTurningRadius then
+        local radius = AIUtil.getTurningRadius(vehicle)
+        if radius ~= spec.requiredTurningRadius then
+            spec.requiredTurningRadius = radius
+            updateTurningRadiusTexts(spec)
+            if vehicle.isServer then
+                vehicle:raiseDirtyFlags(spec.turningRadiusDirtyFlag)
+            end
+        end
+    end
+    return spec.requiredTurningRadius
+end
+
+function CpCourseGeneratorSettings.refreshRadiusForDisplay(vehicle)
+    local spec = CpCourseGeneratorSettings.getSpec(vehicle)
+    refreshTurningRadius(vehicle, spec)
+    updateTurningRadiusTexts(spec)
+end
+
+-- DETACH can fire before the old tool has been removed from the root's child list.
+function CpCourseGeneratorSettings.requestTurningRadiusUpdate(object)
+    local vehicle = object.rootVehicle or object
+    local spec = CpCourseGeneratorSettings.getSpec(vehicle)
+    if spec and vehicle.isServer then
+        spec.turningRadiusUpdateLoop = g_updateLoopIndex
+    end
+end
+
+--- Apply automatic measurements after everything is loaded.
 function CpCourseGeneratorSettings:onLoadFinished()
     CpCourseGeneratorSettings.setAutomaticWorkWidthAndOffset(self)
-    CpCourseGeneratorSettings.setDefaultTurningRadius(self)
+    refreshTurningRadius(self, CpCourseGeneratorSettings.getSpec(self))
 end
 
 --- Resets the work width to a saved value after all implements are loaded and attached.
@@ -121,6 +174,11 @@ function CpCourseGeneratorSettings:onUpdate(savegame)
     if not spec.finishedFirstUpdate then
         spec.workWidth:resetToLoadedValue()
     end
+    if not spec.finishedFirstUpdate or
+            (spec.turningRadiusUpdateLoop and spec.turningRadiusUpdateLoop ~= g_updateLoopIndex) then
+        spec.turningRadiusUpdateLoop = nil
+        refreshTurningRadius(self, spec)
+    end
     spec.finishedFirstUpdate = true
 end
 
@@ -129,6 +187,10 @@ function CpCourseGeneratorSettings:onReadStream(streamId, connection)
     for i, setting in ipairs(spec.settings) do 
         setting:readStream(streamId, connection)
     end
+    if connection:getIsServer() then
+        spec.requiredTurningRadius = streamReadFloat32(streamId)
+        updateTurningRadiusTexts(spec)
+    end
 end
 
 function CpCourseGeneratorSettings:onWriteStream(streamId, connection)
@@ -136,6 +198,29 @@ function CpCourseGeneratorSettings:onWriteStream(streamId, connection)
     for i, setting in ipairs(spec.settings) do 
         setting:writeStream(streamId, connection)
     end
+    if not connection:getIsServer() then
+        -- A client can join during a deferred attachment refresh.
+        streamWriteFloat32(streamId, AIUtil.getTurningRadius(self))
+    end
+end
+
+function CpCourseGeneratorSettings:onWriteUpdateStream(streamId, connection, dirtyMask)
+    local spec = CpCourseGeneratorSettings.getSpec(self)
+    if not connection:getIsServer() and streamWriteBool(streamId, bitAND(dirtyMask, spec.turningRadiusDirtyFlag) ~= 0) then
+        streamWriteFloat32(streamId, spec.requiredTurningRadius or AIUtil.getTurningRadius(self))
+    end
+end
+
+function CpCourseGeneratorSettings:onReadUpdateStream(streamId, timestamp, connection)
+    if connection:getIsServer() and streamReadBool(streamId) then
+        local spec = CpCourseGeneratorSettings.getSpec(self)
+        spec.requiredTurningRadius = streamReadFloat32(streamId)
+        updateTurningRadiusTexts(spec)
+    end
+end
+
+function CpCourseGeneratorSettings:isManualTurningRadiusVisible()
+    return not CpCourseGeneratorSettings.getSpec(self).autoTurningRadius:getValue()
 end
 
 function CpCourseGeneratorSettings:isRowsToSkipVisible()
@@ -191,9 +276,28 @@ function CpCourseGeneratorSettings:setAutomaticWorkWidthAndOffset()
     self:getCpSettings().toolOffsetX:setFloatValue(offset, nil, true)
 end
 
-function CpCourseGeneratorSettings:setDefaultTurningRadius()
-    local spec = CpCourseGeneratorSettings.getSpec(self)  
-    spec.turningRadius:setFloatValue(AIUtil.getTurningRadius(self), nil, true)
+-- Only an explicit reset changes the manual value. Never round the automatic radius
+-- to a list item or cap it at the maximum of the manual selector.
+function CpCourseGeneratorSettings:setDefaultTurningRadius(setting, noEventSend)
+    local required = refreshTurningRadius(self, CpCourseGeneratorSettings.getSpec(self))
+    setting:setValue(CpMathUtil.clamp(math.ceil(required), setting.data.min, setting.data.max), noEventSend)
+end
+
+function CpCourseGeneratorSettings.getEffectiveTurningRadius(vehicle, settings)
+    local required = refreshTurningRadius(vehicle, settings)
+    if settings.autoTurningRadius:getValue() then
+        return required
+    end
+    local manual = settings.turningRadius:getValue()
+    if manual < required then
+        CpUtil.infoVehicle(vehicle, 'Manual course radius %.2f m is below the required %.2f m', manual, required)
+        if vehicle.isClient then
+            g_currentMission:showBlinkingWarning(string.format(
+                g_i18n:getText('CP_vehicle_courseGeneratorSetting_turningRadius_warning'),
+                AIParameterSettingList.getDistanceText(manual), minimumRadiusText(required)), 5000)
+        end
+    end
+    return manual
 end
 
 --- Loads the generic settings setup from an xmlFile.
@@ -269,6 +373,7 @@ function CpCourseGeneratorSettings:validateSettings()
     for i,setting in ipairs(spec.vineSettings.settings) do 
         setting:refresh()
     end
+    updateTurningRadiusTexts(spec)
 end
 
 function CpCourseGeneratorSettings:onCpUnitChanged()
@@ -279,6 +384,7 @@ function CpCourseGeneratorSettings:onCpUnitChanged()
     for i,setting in ipairs(spec.vineSettings.settings) do 
         setting:validateTexts()
     end
+    updateTurningRadiusTexts(spec)
 end
 
 ------------------------------------------------------------------------------------------------------------------------

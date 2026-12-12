@@ -770,13 +770,42 @@ function AIDriveStrategyCourse:updatePathfinding()
     end
 end
 
+--- Tractor position along the target row at which the final straight approach begins.
+--- A trailing marker is already behind the tractor, so count that distance only once.
+function AIDriveStrategyCourse:getWorkStartApproachOffset()
+    local _, length = AIUtil.getSteeringParameters(self.vehicle)
+    return math.min(-length, -self.frontMarkerDistance - 3 * length)
+end
+
+--- The pathfinder stops at the staging point. Check the straight segment that
+--- StartRowOnly appends after it, shortening the run-in at obstacles/field edges.
+function AIDriveStrategyCourse:limitWorkStartApproach(node, offset)
+    local finish = -self.frontMarkerDistance
+    local constraints = PathfinderConstraints(PathfinderContext(self.vehicle))
+    local onField = self.settings.turnOnField:getValue()
+    local clear = finish
+    for i = 0, math.ceil(finish - offset) do
+        local zOffset = math.max(finish - i, offset)
+        local x, z, heading = PathfinderUtil.getNodePositionAndDirection(node, 0, zOffset)
+        local pose = State3D(x, -z, CpMathUtil.angleFromGame(heading))
+        pose:setTrailerHeading(pose.t)
+        if not constraints:isValidNode(pose) or (onField and not CpFieldUtil.isOnField(x, z)) then
+            break
+        end
+        clear = zOffset
+    end
+    if finish - clear >= 2 then
+        return clear
+    end
+end
+
 --- Create an alignment course between the current vehicle position and waypoint endIx of the course
 ---@param course Course the course to start
 ---@param ix number the waypoint where start the course
 function AIDriveStrategyCourse:createAlignmentCourse(course, ix)
     self:debug('Generate alignment course to waypoint %d', ix)
     local alignmentCourse = AlignmentCourse(self.vehicle, self.vehicle:getAIDirectionNode(), self.turningRadius,
-            course, ix, math.min(-self.frontMarkerDistance, -1)):getCourse()
+            course, ix, math.min(self:getWorkStartApproachOffset(), -1)):getCourse()
     return alignmentCourse
 end
 

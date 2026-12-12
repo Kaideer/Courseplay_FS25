@@ -134,7 +134,9 @@ function FieldworkCourse:generateHeadlands()
     self.headlands = {}
     self.logger:debug('generating %d headland(s) with round corners, then %d with sharp corners',
             self.nHeadlandsWithRoundCorners, self.nHeadlands - self.nHeadlandsWithRoundCorners)
-    if self.nHeadlandsWithRoundCorners > 0 then
+    -- A rounded inner pass can already have cut off the tip before we offset it outwards.
+    -- For long towed tools, assess corners on the outer pass first and build inwards.
+    if self.nHeadlandsWithRoundCorners > 0 and not self.context.headlandTowLength then
         self:generateHeadlandsFromInside()
         if self.nHeadlands > self.nHeadlandsWithRoundCorners and #self.headlands < self.nHeadlands then
             self:generateHeadlandsFromOutside(self.boundary,
@@ -143,6 +145,14 @@ function FieldworkCourse:generateHeadlands()
         end
     elseif self.nHeadlands > 0 then
         self:generateHeadlandsFromOutside(self.boundary, self:_getHeadlandOffset(1), 1, self.boundary)
+    end
+end
+
+local function shapeHeadland(headland, context, boundary)
+    if context.headlandTowLength and headland:getPassNumber() <= context.nHeadlandsWithRoundCorners then
+        headland:roundCorners(context.turningRadius, context.headlandTowLength, context:getHeadlandWorkingWidth(), boundary)
+    elseif context.sharpenCorners then
+        headland:sharpenCorners(context.turningRadius)
     end
 end
 
@@ -155,7 +165,7 @@ end
 --- headland generated with rounded corners, or the field boundary itself when there are no rounded headlands.
 function FieldworkCourse:generateHeadlandsFromOutside(boundary, firstHeadlandWidth, startIx, mustNotCross)
 
-    self.logger:debug('generating %d sharp headlands from the outside, first width %.1f, start at %d, min radius %.1f',
+    self.logger:debug('generating %d headlands from the outside, first width %.1f, start at %d, min radius %.1f',
             self.nHeadlands - startIx + 1, firstHeadlandWidth, startIx, self.context.turningRadius)
     -- outermost headland is offset from the field boundary by half width
     self.headlands[startIx] = CourseGenerator.Headland(boundary, self.context.headlandClockwise, startIx,
@@ -164,16 +174,12 @@ function FieldworkCourse:generateHeadlandsFromOutside(boundary, firstHeadlandWid
         self:_removeHeadland(startIx)
         return
     end
-    if self.context.sharpenCorners then
-        self.headlands[startIx]:sharpenCorners(self.context.turningRadius)
-    end
+    shapeHeadland(self.headlands[startIx], self.context, self.boundary)
     for i = startIx + 1, self.nHeadlands do
         self.headlands[i] = CourseGenerator.Headland(self.headlands[i - 1]:getPolygon(), self.context.headlandClockwise, i,
                 self:_getHeadlandWorkingWidth(i), false, self.headlands[1]:getPolygon())
         if self.headlands[i]:isValid() then
-            if self.context.sharpenCorners then
-                self.headlands[i]:sharpenCorners(self.context.turningRadius)
-            end
+            shapeHeadland(self.headlands[i], self.context, self.headlands[i - 1]:getPolygon())
         else
             self:_removeHeadland(i)
             break

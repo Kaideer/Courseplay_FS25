@@ -136,6 +136,7 @@ function CpVehicleSettings:onStateChange(state, data)
             CpVehicleSettings.requestWorkWidthUpdate(self, false)
         end
     elseif state == VehicleStateChange.ATTACH then
+        CpCourseGeneratorSettings.requestTurningRadiusUpdate(self)
         CpVehicleSettings.setAutomaticWorkWidthAndOffset(self)
         CpVehicleSettings.setAutomaticBunkerSiloWorkWidth(self)
         CpVehicleSettings.setAutomaticBaleCollectorOffset(self)
@@ -150,6 +151,7 @@ function CpVehicleSettings:onStateChange(state, data)
         CpVehicleSettings.setPipeOffset(self)
         spec.needsRefresh = true
     elseif state == VehicleStateChange.DETACH then
+        CpCourseGeneratorSettings.requestTurningRadiusUpdate(self)
         CpVehicleSettings.setAutomaticWorkWidthAndOffset(self, data.attachedVehicle)
         CpVehicleSettings.setAutomaticBunkerSiloWorkWidth(self, data.attachedVehicle)
         

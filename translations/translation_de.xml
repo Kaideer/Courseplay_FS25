@@ -334,8 +334,14 @@
     <text name="CP_vehicle_courseGeneratorSetting_sharpenCorners_tooltip" text="Wenn aktiv, werden die Ecken des Feldes als scharfe Ecken generiert."/>
     <text name="CP_vehicle_courseGeneratorSetting_headlandsWithRoundCorners_title" text="Anzahl runde Ecken"/>
     <text name="CP_vehicle_courseGeneratorSetting_headlandsWithRoundCorners_tooltip" text="Anzahl der Vorgewende mit runden Ecken, beginnend mit dem ersten Vorgewende."/>
-    <text name="CP_vehicle_courseGeneratorSetting_turningRadius_title" text="Eckenradius"/>
-    <text name="CP_vehicle_courseGeneratorSetting_turningRadius_tooltip" text="Radius der runden Ecken, basierend auf dem Wenderadius des Fahrzeugs. Wert: 5 - 15"/>
+    <text name="CP_vehicle_courseGeneratorSetting_autoTurningRadius_title" text="Wenderadius berechnen"/>
+    <text name="CP_vehicle_courseGeneratorSetting_autoTurningRadius_tooltip" text="Automatisch wird der größte benötigte Radius von Fahrzeug und Geräten für runde und scharfe Ecken verwendet. Der manuelle Wert bleibt gespeichert."/>
+    <text name="CP_vehicle_courseGeneratorSetting_autoTurningRadius_manual" text="Manuell"/>
+    <text name="CP_vehicle_courseGeneratorSetting_autoTurningRadius_automatic" text="Automatisch"/>
+    <text name="CP_vehicle_courseGeneratorSetting_turningRadius_title" text="Manueller Wenderadius"/>
+    <text name="CP_vehicle_courseGeneratorSetting_turningRadius_tooltip" text="Kurs mit dem gewählten Radius erzeugen. Ein zu kleiner Radius kann zu Fehlstellen in den Ecken führen."/>
+    <text name="CP_vehicle_courseGeneratorSetting_turningRadius_tooSmall" text="%s (mind. %s)"/>
+    <text name="CP_vehicle_courseGeneratorSetting_turningRadius_warning" text="Manueller Wenderadius %s. Dieses Gespann benötigt mindestens %s. Es können Fehlstellen entstehen."/>
     <text name="CP_vehicle_courseGeneratorSetting_autoRowAngle_title" text="Startrichtung"/>
     <text name="CP_vehicle_courseGeneratorSetting_autoRowAngle_tooltip" text="Richtung, in der die Bahnen gefahren werden sollen."/>
     <text name="CP_vehicle_courseGeneratorSetting_autoRowAngle_automatic" text="Automatisch"/>

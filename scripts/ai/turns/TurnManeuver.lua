@@ -628,16 +628,28 @@ function HeadlandCornerTurnManeuver:init(vehicle, turnContext, vehicleDirectionN
     self:debug('r=%.1f, w=%.1f, steeringLength=%.1f', turningRadius, workWidth, steeringLength)
     local fromPoint, toPoint = {}, {}
 
-    local corner = turnContext:createCorner(vehicle, self.turningRadius)
+    local useToolNode = reversingWorkTool and steeringLength > 0 and AIUtil.canBackStraight(vehicle)
+    local corner = turnContext:createCorner(vehicle, self.turningRadius, useToolNode)
+    -- Forward curvature depends on the steering axle, but in reverse PPC
+    -- follows the tool's own reverser node, sometimes metres behind that axle.
+    local reverseOffset = self.steeringLength
+    if useToolNode then
+        local tool = AIUtil.getFirstReversingImplementWithWheels(vehicle, true)
+        local node = AIUtil.getReverserNode(vehicle, tool, true)
+        local distance = node and ImplementUtil.getDistanceToImplementNode(vehicleDirectionNode, tool, node)
+        if distance and distance < 0 then
+            reverseOffset = -distance
+        end
+    end
 
     local centerForward = corner:getArcCenter()
     local helperNode = CpUtil.createNode('tmp', 0, 0, 0, self.vehicleDirectionNode)
 
     -- in reverse our reference point is the implement's turn node so put the first reverse waypoint behind us
-    fromPoint.x, _, fromPoint.z = localToWorld(self.vehicleDirectionNode, 0, 0, -self.steeringLength)
+    fromPoint.x, _, fromPoint.z = localToWorld(self.vehicleDirectionNode, 0, 0, -reverseOffset)
 
     -- now back up so the tractor is at the start of the arc
-    toPoint = corner:getPointAtDistanceFromArcStart(2 * self.steeringLength + self.reverseBuffer)
+    toPoint = corner:getPointAtDistanceFromArcStart(self.steeringLength + reverseOffset + self.reverseBuffer)
     -- helper node is where we would be at this point of the turn, so check if next target is behind or in front of us
     _, _, dz = worldToLocal(helperNode, toPoint.x, toPoint.y, toPoint.z)
     CpUtil.destroyNode(helperNode)
@@ -663,13 +675,20 @@ function HeadlandCornerTurnManeuver:init(vehicle, turnContext, vehicleDirectionN
 
     -- now back up the implement to the edge of the field (or headland)
     fromPoint = corner:getArcEnd()
-    toPoint = corner:getPointAtDistanceFromCornerEnd(-(self.workWidth / 2) - turnContext.frontMarkerDistance - self.reverseBuffer - self.steeringLength)
+    local startZ = -self.workWidth / 2
+    if useToolNode then
+        -- This includes the longitudinal adjustment for non-square corners.
+        local _, _, projectedZ = localToLocal(turnContext.workStartNode, corner:getCornerEndNode(), 0, 0, 0)
+        startZ = projectedZ
+    end
+    toPoint = corner:getPointAtDistanceFromCornerEnd(startZ - turnContext.frontMarkerDistance - self.reverseBuffer - reverseOffset)
 
     self:generateStraightSection(fromPoint, toPoint, true, true, self.reverseBuffer)
 
     -- lower the implement
     self.waypoints[#self.waypoints].lowerImplement = true
     self.course = Course(vehicle, self.waypoints, true)
+    corner:delete()
 end
 
 AlignmentCourse = CpObject(TurnManeuver)

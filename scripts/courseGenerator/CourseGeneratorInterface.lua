@@ -67,6 +67,27 @@ function CourseGeneratorInterface:triggerCallback(...)
     end
 end
 
+-- Only override rounding when the tractor can actually back the implement into a corner.
+-- Use the pivot-to-axle distance used by the turn controller, not the shop length.
+local function getHeadlandTowLength(vehicle, context)
+    if context.nHeadlands == 0 or context.nHeadlandsWithRoundCorners == 0 or not context.sharpenCorners then
+        return nil
+    end
+    local implement = AIUtil.getFirstReversingImplementWithWheels(vehicle, true)
+    if not implement or not implement.steeringAxleNode then
+        return nil
+    end
+    local settings = vehicle:getCpSettings()
+    if settings.loopTurnsOnHeadland:getValue() or not AIUtil.canBackStraight(vehicle, implement) then
+        return nil
+    end
+    local length = AIUtil.getTowBarLength(vehicle)
+    -- Match the tight-turn compensation threshold and leave short implements alone.
+    if length and length > math.max(context.turningRadius / 3, context:getHeadlandWorkingWidth() / 2) then
+        return length
+    end
+end
+
 ---@param fieldPolygon table [{x, z}]
 ---@param startPosition table {x, z}
 ---@param vehicle table
@@ -82,7 +103,7 @@ function CourseGeneratorInterface:generate(fieldPolygon,
     local field = CourseGenerator.Field('', 0, CpMathUtil.pointsFromGame(fieldPolygon))
 
     local context = CourseGenerator.FieldworkContext(field, settings.workWidth:getValue(),
-            settings.turningRadius:getValue(), settings.numberOfHeadlands:getValue())
+            CpCourseGeneratorSettings.getEffectiveTurningRadius(vehicle, settings), settings.numberOfHeadlands:getValue())
     local rowPatternNumber = settings.centerMode:getValue()
     if rowPatternNumber == CourseGenerator.RowPattern.ALTERNATING and settings.rowsToSkip:getValue() == 0 then
         context:setRowPattern(CourseGenerator.RowPatternAlternating())
@@ -156,6 +177,9 @@ function CourseGeneratorInterface:generate(fieldPolygon,
                 end
         )
     else
+        -- A convoy's route cannot assume all members share this tractor's
+        -- trailer and reversing capabilities. Only adapt regular single rigs.
+        context.headlandTowLength = getHeadlandTowLength(vehicle, context)
         status, self.generatedCourse = xpcall(
                 function()
                     return CourseGenerator.FieldworkCourse(context)

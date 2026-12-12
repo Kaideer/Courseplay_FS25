@@ -331,11 +331,17 @@
     <text name="CP_vehicle_courseGeneratorSetting_evenRowWidth_title" text="Even row width"/>
     <text name="CP_vehicle_courseGeneratorSetting_evenRowWidth_tooltip" text="Reduces the working width to achieve an even distribution across all lanes."/>
     <text name="CP_vehicle_courseGeneratorSetting_sharpenCorners_title" text="Sharpen headland corners"/>
-    <text name="CP_vehicle_courseGeneratorSetting_sharpenCorners_tooltip" text="On non-rounded headlands, add a headland turn maneuver where the headland direction changes abruptly."/>
-    <text name="CP_vehicle_courseGeneratorSetting_headlandsWithRoundCorners_title" text="Number of round corners"/>
+    <text name="CP_vehicle_courseGeneratorSetting_sharpenCorners_tooltip" text="Plan turns for bends tighter than the selected radius. Long towed tools that can reverse may also keep sharp corners on rounded headlands to avoid missing strips."/>
+    <text name="CP_vehicle_courseGeneratorSetting_headlandsWithRoundCorners_title" text="Headlands with round corners"/>
     <text name="CP_vehicle_courseGeneratorSetting_headlandsWithRoundCorners_tooltip" text="Number of headlands with round corners, starting with the outermost headland."/>
-    <text name="CP_vehicle_courseGeneratorSetting_turningRadius_title" text="Corner radius"/>
-    <text name="CP_vehicle_courseGeneratorSetting_turningRadius_tooltip" text="Radius of round corners, based on the turning radius of the vehicle. Value: 5 - 15"/>
+    <text name="CP_vehicle_courseGeneratorSetting_autoTurningRadius_title" text="Turning radius mode"/>
+    <text name="CP_vehicle_courseGeneratorSetting_autoTurningRadius_tooltip" text="Automatic uses the largest radius required by the vehicle and all attached tools. Both rounding and sharpening use this radius. Switching to automatic preserves your manual value."/>
+    <text name="CP_vehicle_courseGeneratorSetting_autoTurningRadius_manual" text="Manual"/>
+    <text name="CP_vehicle_courseGeneratorSetting_autoTurningRadius_automatic" text="Auto"/>
+    <text name="CP_vehicle_courseGeneratorSetting_turningRadius_title" text="Manual turning radius"/>
+    <text name="CP_vehicle_courseGeneratorSetting_turningRadius_tooltip" text="Generate the course with your chosen radius. A radius below the required minimum can cause corner cutting and missed strips."/>
+    <text name="CP_vehicle_courseGeneratorSetting_turningRadius_tooSmall" text="%s (min. %s)"/>
+    <text name="CP_vehicle_courseGeneratorSetting_turningRadius_warning" text="Manual turning radius is %s. This combination requires at least %s. Using your value may leave missed strips."/>
     <text name="CP_vehicle_courseGeneratorSetting_autoRowAngle_title" text="Direction of rows"/>
     <text name="CP_vehicle_courseGeneratorSetting_autoRowAngle_tooltip" text="Direction of the rows in the center of the field."/>
     <text name="CP_vehicle_courseGeneratorSetting_autoRowAngle_automatic" text="automatic"/>

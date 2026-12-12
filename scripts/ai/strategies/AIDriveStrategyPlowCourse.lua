@@ -67,8 +67,7 @@ function AIDriveStrategyPlowCourse:getDriveData(dt, vX, vY, vZ)
         if not self:isPlowRotating() then
             --- Initial Rotation has finished and fieldwork can start.
             self:updatePlowOffset()
-            self:startWaitingForLower()
-            self:lowerImplements()
+            self:beginWorkAtWaypoint(self.startWaypointIx)
             self:debug('Plow initial rotation finished')
         end
     elseif self.state == self.states.UNFOLDING_PLOW then
@@ -82,8 +81,7 @@ function AIDriveStrategyPlowCourse:getDriveData(dt, vX, vY, vZ)
         elseif self:getCanContinueWork() then
             --- Unfolding has finished and no extra rotation is needed.
             self:updatePlowOffset()
-            self:startWaitingForLower()
-            self:lowerImplements()
+            self:beginWorkAtWaypoint(self.startWaypointIx)
             self:debug('Plow is unfolded and ready to start')
         end
     end

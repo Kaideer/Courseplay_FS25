@@ -1115,23 +1115,47 @@
 		</Translation>
 		<Translation name="CP_vehicle_courseGeneratorSetting_sharpenCorners_tooltip">
 			<Text language="de"><![CDATA[Wenn aktiv, werden die Ecken des Feldes als scharfe Ecken generiert.]]></Text>
-			<Text language="en"><![CDATA[On non-rounded headlands, add a headland turn maneuver where the headland direction changes abruptly.]]></Text>
+			<Text language="en"><![CDATA[Plan turns for bends tighter than the selected radius. Long towed tools that can reverse may also keep sharp corners on rounded headlands to avoid missing strips.]]></Text>
 		</Translation>
 		<Translation name="CP_vehicle_courseGeneratorSetting_headlandsWithRoundCorners_title">
 			<Text language="de"><![CDATA[Anzahl runde Ecken]]></Text>
-			<Text language="en"><![CDATA[Number of round corners]]></Text>
+			<Text language="en"><![CDATA[Headlands with round corners]]></Text>
 		</Translation>
 		<Translation name="CP_vehicle_courseGeneratorSetting_headlandsWithRoundCorners_tooltip">
 			<Text language="de"><![CDATA[Anzahl der Vorgewende mit runden Ecken, beginnend mit dem ersten Vorgewende.]]></Text>
 			<Text language="en"><![CDATA[Number of headlands with round corners, starting with the outermost headland.]]></Text>
 		</Translation>
+		<Translation name="CP_vehicle_courseGeneratorSetting_autoTurningRadius_title">
+			<Text language="de"><![CDATA[Wenderadius berechnen]]></Text>
+			<Text language="en"><![CDATA[Turning radius mode]]></Text>
+		</Translation>
+		<Translation name="CP_vehicle_courseGeneratorSetting_autoTurningRadius_tooltip">
+			<Text language="de"><![CDATA[Automatisch wird der größte benötigte Radius von Fahrzeug und Geräten für runde und scharfe Ecken verwendet. Der manuelle Wert bleibt gespeichert.]]></Text>
+			<Text language="en"><![CDATA[Automatic uses the largest radius required by the vehicle and all attached tools. Both rounding and sharpening use this radius. Switching to automatic preserves your manual value.]]></Text>
+		</Translation>
+		<Translation name="CP_vehicle_courseGeneratorSetting_autoTurningRadius_manual">
+			<Text language="de"><![CDATA[Manuell]]></Text>
+			<Text language="en"><![CDATA[Manual]]></Text>
+		</Translation>
+		<Translation name="CP_vehicle_courseGeneratorSetting_autoTurningRadius_automatic">
+			<Text language="de"><![CDATA[Automatisch]]></Text>
+			<Text language="en"><![CDATA[Auto]]></Text>
+		</Translation>
 		<Translation name="CP_vehicle_courseGeneratorSetting_turningRadius_title">
-			<Text language="de"><![CDATA[Eckenradius]]></Text>
-			<Text language="en"><![CDATA[Corner radius]]></Text>
+			<Text language="de"><![CDATA[Manueller Wenderadius]]></Text>
+			<Text language="en"><![CDATA[Manual turning radius]]></Text>
 		</Translation>
 		<Translation name="CP_vehicle_courseGeneratorSetting_turningRadius_tooltip">
-			<Text language="de"><![CDATA[Radius der runden Ecken, basierend auf dem Wenderadius des Fahrzeugs. Wert: 5 - 15]]></Text>
-			<Text language="en"><![CDATA[Radius of round corners, based on the turning radius of the vehicle. Value: 5 - 15]]></Text>
+			<Text language="de"><![CDATA[Kurs mit dem gewählten Radius erzeugen. Ein zu kleiner Radius kann zu Fehlstellen in den Ecken führen.]]></Text>
+			<Text language="en"><![CDATA[Generate the course with your chosen radius. A radius below the required minimum can cause corner cutting and missed strips.]]></Text>
+		</Translation>
+		<Translation name="CP_vehicle_courseGeneratorSetting_turningRadius_tooSmall">
+			<Text language="de"><![CDATA[%s (mind. %s)]]></Text>
+			<Text language="en"><![CDATA[%s (min. %s)]]></Text>
+		</Translation>
+		<Translation name="CP_vehicle_courseGeneratorSetting_turningRadius_warning">
+			<Text language="de"><![CDATA[Manueller Wenderadius %s. Dieses Gespann benötigt mindestens %s. Es können Fehlstellen entstehen.]]></Text>
+			<Text language="en"><![CDATA[Manual turning radius is %s. This combination requires at least %s. Using your value may leave missed strips.]]></Text>
 		</Translation>
 		<Translation name="CP_vehicle_courseGeneratorSetting_autoRowAngle_title">
 			<Text language="de"><![CDATA[Startrichtung]]></Text>

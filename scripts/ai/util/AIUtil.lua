@@ -258,6 +258,7 @@ function AIUtil.getTurningRadius(vehicle, logEnabled)
 
 	local maxToolRadius = 0
 
+	-- Includes implements attached through another implement (for example a dolly).
 	for _, implement in pairs(vehicle:getChildVehicles()) do
 		local turnRadius = 0
 		if g_vehicleConfigurations:get(implement, 'turnRadius') then
@@ -267,16 +268,16 @@ function AIUtil.getTurningRadius(vehicle, logEnabled)
 		elseif vehicle.isServer and SpecializationUtil.hasSpecialization(AIImplement, implement.specializations) then
 			--- Make sure this function only gets called on the server, as otherwise error might appear.
 			-- only call this for AIImplements, others may throw an error as the Giants code assumes AIImplement
-			turnRadius = AIVehicleUtil.getMaxToolRadius({object = implement}) -- Giants should fix their code and take the implement object as the parameter
+			turnRadius = AIVehicleUtil.getMaxToolRadius({object = implement}) or 0
 			if turnRadius > 0 then
 				CpUtil.debugVehicleIf(logEnabled, CpDebug.DBG_IMPLEMENTS, vehicle, '  %s: using the Giants turn radius %.1f',
 					implement:getName(), turnRadius)
 			end
 		end
-		if turnRadius == 0 and implement ~= vehicle then
+		if turnRadius <= 0 and implement ~= vehicle then
 			if AIUtil.isImplementTowed(vehicle, implement) then
-				if AIUtil.hasImplementWithSpecialization(vehicle, Trailer) and
-						AIUtil.hasImplementWithSpecialization(vehicle, Pipe) then
+				if SpecializationUtil.hasSpecialization(Trailer, implement.specializations) and
+						SpecializationUtil.hasSpecialization(Pipe, implement.specializations) then
 					-- Auger wagons don't usually have a proper turn radius configured which causes problems when we
 					-- are calculating the path to a trailer when unloading. Use this as a minimum turn radius.
 					turnRadius = 10
@@ -296,6 +297,8 @@ function AIUtil.getTurningRadius(vehicle, logEnabled)
 		CpUtil.debugVehicleIf(logEnabled, CpDebug.DBG_IMPLEMENTS, vehicle, '  %s: max tool radius now is %.1f', implement:getName(), maxToolRadius)
 	end
 	radius = math.max(radius, maxToolRadius)
+	-- A zero radius cannot be used to generate a curve.
+	if radius <= 0 then radius = 6 end
 	CpUtil.debugVehicleIf(logEnabled, CpDebug.DBG_IMPLEMENTS, vehicle, 'getTurningRadius: %.1f m', radius)
 	return radius
 end
@@ -746,6 +749,29 @@ function AIUtil.canReverse(vehicle)
 	else
 		return true
 	end
+end
+
+--- A tool may disallow a standard K-turn while supplying a reference node for
+--- straight reversing (e.g. 2730 Ripper). Only use the dedicated trailer driver
+--- for a single, directly attached wheeled tool. Never enable curved reverse
+--- pathfinding for that combination.
+function AIUtil.canBackStraight(vehicle, implement)
+	if not vehicle:getCpSettings().allowReversePathfinding:getValue() or
+			g_vehicleConfigurations:getRecursively(vehicle, 'noReverse') then
+		return false
+	end
+	implement = implement or AIUtil.getFirstReversingImplementWithWheels(vehicle, true)
+	if not implement or not implement.steeringAxleNode or implement:getAttacherVehicle() ~= vehicle then
+		return false
+	end
+	if AIUtil.getFirstReversingImplementWithWheels(implement, true) then
+		return false
+	end
+	local node = AIVehicleUtil.getAIToolReverserDirectionNode(vehicle) or vehicle:getAIToolReverserDirectionNode()
+	if node and node ~= 0 and ImplementUtil.isPartOfNode(node, implement.rootNode) then
+		return true
+	end
+	return AIUtil.canReverse(vehicle)
 end
 
 --- Checks if a valid Universal autoload trailer is attached.

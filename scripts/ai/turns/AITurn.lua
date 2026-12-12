@@ -315,7 +315,11 @@ function AITurn:endTurn(dt)
     -- keep driving on the turn ending temporary course until we need to lower our implements
     -- check implements only if we are more or less in the right direction (next row's direction)
     if self.turnContext:isDirectionCloseToEndDirection(self.vehicle:getAIDirectionNode(), 30) then
-        self.workStartHandler:lowerImplementsAsNeeded(self.turnContext.turnEndWpNode.node, false)
+        local _, missedStart = self.workStartHandler:lowerImplementsAsNeeded(self.turnContext.turnEndWpNode.node, false)
+        if missedStart then
+            self:requestWorkStartRealignment()
+            return false
+        end
         if self.workStartHandler:allLowered() then
             self:debug('Turn ended, resume fieldwork')
             self:resumeFieldworkAfterTurn(self.turnContext.turnEndWpIx)
@@ -324,18 +328,39 @@ function AITurn:endTurn(dt)
     return true
 end
 
---- Give back control the the drive strategy
+function AITurn:releaseTurnListeners()
+    if self.proximityController then
+        self.proximityController:unregisterBlockingObjectListener()
+        -- StartRowOnly leaves the strategy's listeners in place.
+        self.ppc:restorePreviouslyRegisteredListeners()
+    end
+end
+
+function AITurn:requestWorkStartRealignment()
+    self:debug('Missed work start alignment at waypoint %d, requesting another approach', self.turnContext.turnEndWpIx)
+    self:releaseTurnListeners()
+    self.driveStrategy:requestWorkStartRealignment(self.driveStrategy.fieldWorkCourse, self.turnContext.turnEndWpIx, self.turnContext)
+end
+
+--- Give back control to the drive strategy
 function AITurn:resumeFieldworkAfterTurn(ix)
+    -- Also guard the last-waypoint fallback, where the normal lowering phase can be skipped.
+    if not self.callbackFunction and self.workStartHandler.requireAlignment then
+        local node = self:getLowerImplementNode()
+        if not self.workStartHandler:isAligned(node) or not self.workStartHandler:allLowered() then
+            self:requestWorkStartRealignment()
+            return
+        end
+        self.driveStrategy.pendingWorkEntry = {
+            node = node, offset = self.workStartHandler.xOffset, ix = ix, context = self.turnContext
+        }
+    end
     -- just in case, raise this event so plows are rotated to the working position. Should really never end up
     -- here though, as the course should be long enough for the normal turn end processing to be triggered.
     self.driveStrategy:raiseControllerEvent(AIDriveStrategyCourse.onTurnEndProgressEvent,
             self:getLowerImplementNode(), self.ppc:isReversing(), true, self.turnContext:isLeftTurn())
 
-    if self.proximityController then
-        self.proximityController:unregisterBlockingObjectListener()
-    end
-    -- restore the strategies' listeners
-    self.ppc:restorePreviouslyRegisteredListeners()
+    self:releaseTurnListeners()
     if self.callbackFunction and self.callbackObject then
         self:debug('Triggering turn end callback function')
         self.callbackFunction(self.callbackObject, ix)
@@ -571,7 +596,11 @@ end
 ---@return boolean true if it is ok the continue driving, false when the vehicle should stop
 function CourseTurn:endTurn(dt)
     -- keep driving on the turn course until we need to lower our implements
-    local dz = self.workStartHandler:lowerImplementsAsNeeded(self:getLowerImplementNode(), self.ppc:isReversing())
+    local dz, missedStart = self.workStartHandler:lowerImplementsAsNeeded(self:getLowerImplementNode(), self.ppc:isReversing())
+    if missedStart then
+        self:requestWorkStartRealignment()
+        return false
+    end
 
     if self.workStartHandler:allLowered() and self:isReadyToResumeFieldwork() then
         if self.ppc:isReversing() then
@@ -601,7 +630,12 @@ end
 function CourseTurn:onWaypointChange(ix)
     AITurn.onWaypointChange(self, ix)
     if self.turnCourse then
-        if self.forceTightTurnOffset or (self.enableTightTurnOffset and self.turnCourse:getUseTightTurnOffset(ix)) then
+        -- A cusp is not a tight bend. Applying the previous arc's lateral
+        -- correction here would move the trailer's straight backing line.
+        if self.forceTightTurnOffset and (self.turnCourse:isReverseAt(ix) or self.turnCourse:switchingDirectionAt(ix)) then
+            self.tightTurnOffset = 0
+            self.turnCourse:setOffset(0, 0)
+        elseif self.forceTightTurnOffset or (self.enableTightTurnOffset and self.turnCourse:getUseTightTurnOffset(ix)) then
             -- adjust the course a bit to the outside in a curve to keep a towed implement on the course
             self.tightTurnOffset = AIUtil.calculateTightTurnOffsetForTurnManeuver(self.vehicle, self.steeringLength,
                     self.turnCourse, self.turnCourse:getCurrentWaypointIx(), self.tightTurnOffset)
@@ -625,6 +659,9 @@ function CourseTurn:changeDirectionWhenAligned()
             TurnManeuver.hasTurnControl(self.turnCourse, self.ppc:getLastPassedWaypointIx(),
                     TurnManeuver.CHANGE_DIRECTION_WHEN_ALIGNED) then
         local aligned = self.driveStrategy:areAllImplementsAligned(self.turnContext.turnEndWpNode.node)
+        if self.steeringLength > 0 and self.turnContext:isHeadlandCorner() then
+            aligned = aligned and self.workStartHandler:isAligned(self.turnContext.turnEndWpNode.node)
+        end
         self:debug('aligned: %s', tostring(aligned))
         if aligned then
             -- find the next direction switch and continue course from there
@@ -664,7 +701,8 @@ function CourseTurn:generateCalculatedTurn()
     local turnManeuver
     if self.turnContext:isHeadlandCorner() then
         self:debug('This is a headland turn')
-        if self.settings.loopTurnsOnHeadland:getValue() then
+        if self.settings.loopTurnsOnHeadland:getValue() or
+                (self.reversingImplement and not AIUtil.canBackStraight(self.vehicle)) then
             -- do a 270° turn forward only
             turnManeuver = LoopTurnManeuver(self.vehicle, self.turnContext, self.vehicle:getAIDirectionNode(),
                     self.turningRadius, self.workWidth, self.steeringLength)
@@ -849,6 +887,8 @@ CombinePocketHeadlandTurn = CpObject(CourseTurn)
 function CombinePocketHeadlandTurn:init(vehicle, driveStrategy, ppc, proximityController, turnContext, fieldWorkCourse, workWidth)
     CourseTurn.init(self, vehicle, driveStrategy, ppc, proximityController, turnContext, fieldWorkCourse,
             workWidth, 'CombinePocketHeadlandTurn')
+    -- The header cuts into the next pass while the combine is still turning.
+    self.workStartHandler.requireAlignment = false
 end
 
 --- Create a pocket in the next row at the corner to stay on the field during the turn maneuver.
@@ -1006,7 +1046,11 @@ function StartRowOnly:getDriveData()
             self:debug('Approaching row')
         end
     elseif self.state == self.states.APPROACHING_ROW then
-        self.workStartHandler:lowerImplementsAsNeeded(self:getLowerImplementNode(), self.ppc:isReversing())
+        local _, missedStart = self.workStartHandler:lowerImplementsAsNeeded(self:getLowerImplementNode(), self.ppc:isReversing())
+        if missedStart then
+            self:requestWorkStartRealignment()
+            return nil, nil, nil, 0
+        end
         if self.workStartHandler:allLowered() then
             -- have not started lowering implements yet
             self:debug('All implements lowering')
@@ -1018,7 +1062,11 @@ function StartRowOnly:getDriveData()
         end
         return nil, nil, nil, self:getForwardSpeed()
     elseif self.state == self.states.IMPLEMENTS_LOWERING then
-        local dz = self.workStartHandler:lowerImplementsAsNeeded(self:getLowerImplementNode(), self.ppc:isReversing())
+        local dz, missedStart = self.workStartHandler:lowerImplementsAsNeeded(self:getLowerImplementNode(), self.ppc:isReversing())
+        if missedStart then
+            self:requestWorkStartRealignment()
+            return nil, nil, nil, 0
+        end
         -- implements already lowering, making sure we check if they are lowered, the faster we go, the earlier,
         -- for those people who set insanely high turn speeds...
         local implementCheckDistance = math.max(1, 0.1 * self.vehicle:getLastSpeed())

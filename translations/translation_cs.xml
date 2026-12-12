@@ -330,12 +330,18 @@
     <text name="CP_vehicle_courseGeneratorSetting_spiralFromInside_tooltip" text="从内部开始螺旋。"/>
     <text name="CP_vehicle_courseGeneratorSetting_evenRowWidth_title" text="均分车道"/>
     <text name="CP_vehicle_courseGeneratorSetting_evenRowWidth_tooltip" text="减小工作宽度，以实现所有车道的均匀分布。"/>
-    <text name="CP_vehicle_courseGeneratorSetting_sharpenCorners_title" text="转角优化"/>
-    <text name="CP_vehicle_courseGeneratorSetting_sharpenCorners_tooltip" text="改善非圆形转角的弧度"/>
-    <text name="CP_vehicle_courseGeneratorSetting_headlandsWithRoundCorners_title" text="圆角数量"/>
-    <text name="CP_vehicle_courseGeneratorSetting_headlandsWithRoundCorners_tooltip" text="从第一个转角开始的圆角数量。"/>
-    <text name="CP_vehicle_courseGeneratorSetting_turningRadius_title" text="圆角半径"/>
-    <text name="CP_vehicle_courseGeneratorSetting_turningRadius_tooltip" text="基于车辆的转弯半径设置圆角半径。 调整范围: 5 - 15"/>
+    <text name="CP_vehicle_courseGeneratorSetting_sharpenCorners_title" text="尖角优化"/>
+    <text name="CP_vehicle_courseGeneratorSetting_sharpenCorners_tooltip" text="对小于所选转弯半径的急弯，规划单独的转弯动作。长牵引农具允许倒车时，圆角地头也会尽量保留容易漏耕的尖角。"/>
+    <text name="CP_vehicle_courseGeneratorSetting_headlandsWithRoundCorners_title" text="圆角地头圈数"/>
+    <text name="CP_vehicle_courseGeneratorSetting_headlandsWithRoundCorners_tooltip" text="从最外圈开始优先使用圆角的地头圈数。设为 0 可关闭圆角处理。"/>
+    <text name="CP_vehicle_courseGeneratorSetting_autoTurningRadius_title" text="转弯半径计算方式"/>
+    <text name="CP_vehicle_courseGeneratorSetting_autoTurningRadius_tooltip" text="自动取车辆与全部挂具所需的最大转弯半径。圆角和尖角优化都使用这个半径。切换到自动会保留手动值。"/>
+    <text name="CP_vehicle_courseGeneratorSetting_autoTurningRadius_manual" text="手动"/>
+    <text name="CP_vehicle_courseGeneratorSetting_autoTurningRadius_automatic" text="自动"/>
+    <text name="CP_vehicle_courseGeneratorSetting_turningRadius_title" text="手动转弯半径"/>
+    <text name="CP_vehicle_courseGeneratorSetting_turningRadius_tooltip" text="按手动值生成路线。半径小于机组所需时，车辆可能切角或漏耕。"/>
+    <text name="CP_vehicle_courseGeneratorSetting_turningRadius_tooSmall" text="%s（需 %s）"/>
+    <text name="CP_vehicle_courseGeneratorSetting_turningRadius_warning" text="手动转弯半径为 %s，机组至少需要 %s。按手动值生成路线可能导致漏耕。"/>
     <text name="CP_vehicle_courseGeneratorSetting_autoRowAngle_title" text="往返方向"/>
     <text name="CP_vehicle_courseGeneratorSetting_autoRowAngle_tooltip" text="设置田地路径规划为往返时的方向"/>
     <text name="CP_vehicle_courseGeneratorSetting_autoRowAngle_automatic" text="自动"/>

@@ -33,6 +33,7 @@ AIDriveStrategyDriveToFieldWorkStart.myStates = {
     PREPARE_TO_DRIVE = {},
     DRIVING_TO_WORK_START = {},
     WORK_START_REACHED = {},
+    NO_APPROACH = {},
 }
 
 -- minimum distance to the target when this strategy is even used
@@ -71,7 +72,9 @@ function AIDriveStrategyDriveToFieldWorkStart:start(course, startIx, jobParamete
     self.startPosition = {x = x, z = z}
     local distance = course:getDistanceBetweenVehicleAndWaypoint(self.vehicle, startIx)
     if distance < AIDriveStrategyDriveToFieldWorkStart.minDistanceToDrive then
-        self:debug('Closer than %.0f m to start waypoint (%d), start fieldwork directly',
+        -- Only skip the transfer. The fieldwork strategy checks alignment after
+        -- unfolding/rotating the implements, when the working markers are valid.
+        self:debug('Closer than %.0f m to waypoint %d, hand over for work start alignment',
                 AIDriveStrategyDriveToFieldWorkStart.minDistanceToDrive, startIx)
         self.state = self.states.WORK_START_REACHED
         self.job:setStartPosition(self.startPosition)
@@ -100,7 +103,14 @@ function AIDriveStrategyDriveToFieldWorkStart:update(dt)
 end
 
 function AIDriveStrategyDriveToFieldWorkStart:getDriveData(dt, vX, vY, vZ)
-
+    -- Failure may have been reported synchronously during setAIVehicle().
+    -- Do not tear down the task while it is still being installed.
+    if self.state == self.states.NO_APPROACH then
+        local gx, _, gz = self.ppc:getGoalPointPosition()
+        self:setMaxSpeed(0)
+        self.vehicle:stopCurrentAIJob(AIMessageCpErrorNoPathFound.new())
+        return gx, gz, true, 0, 100
+    end
     self:updateLowFrequencyImplementControllers()
     self:updateLowFrequencyPathfinder()
 
@@ -169,14 +179,25 @@ function AIDriveStrategyDriveToFieldWorkStart:startCourseWithPathfinding(course,
     context:areaToIgnoreFruit(fruitAtTarget and PathfinderUtil.Area(x, z, 2 * self.workWidth) or nil)
     context:useFieldNum(fieldNum):allowReverse(self:getAllowReversePathfinding())
 
-    local _, steeringLength = AIUtil.getSteeringParameters(self.vehicle)
-    -- always drive a behind the target waypoint so there's room to straighten out towed implements
-    -- a bit before start working
-    self.zOffset = math.min(-self.frontMarkerDistance, -steeringLength)
-    self:debug('Pathfinding to waypoint %d, with zOffset %.1f = min(%.1f, %.1f)', ix, self.zOffset,
-            -self.frontMarkerDistance, -steeringLength)
+    -- Leave a straight run-in for the trailer. One drawbar length is often
+    -- insufficient even when the tractor is already parallel to the row.
+    self.zOffset = self:getWorkStartApproachOffset()
+    if self.zOffset < 0 and AIUtil.getFirstReversingImplementWithWheels(self.vehicle, true) then
+        local node = CpUtil.createNode('transferApproach', 0, 0, 0)
+        course:setNodeToWaypoint(node, ix)
+        self.zOffset = self:limitWorkStartApproach(node, self.zOffset)
+        CpUtil.destroyNode(node)
+        if not self.zOffset then
+            self:debug('No clear approach to work start')
+            self.state = self.states.NO_APPROACH
+            return
+        end
+    end
+    self:debug('Pathfinding to waypoint %d, with zOffset %.1f', ix, self.zOffset)
 
-    self.pathfinderController:findPathToWaypoint(context, course, ix, 0, self.zOffset, 1)
+    -- findPathToWaypoint reads the raw waypoint rather than getWaypointPosition().
+    local sideOffset = course:getOffset()
+    self.pathfinderController:findPathToWaypoint(context, course, ix, sideOffset, self.zOffset, 1)
 end
 
 --- Pathfinding has finished
@@ -188,9 +209,22 @@ function AIDriveStrategyDriveToFieldWorkStart:onPathfindingFinished(controller, 
     if success then 
         course:adjustForTowedImplements(2)
     else
+        if AIUtil.getFirstReversingImplementWithWheels(self.vehicle, true) then
+            -- An unchecked Dubins loop is unsafe when the path to the trailer's
+            -- staging point was just rejected by collision detection.
+            self.state = self.states.NO_APPROACH
+            return
+        end
         self:debug('Pathfinding to start fieldwork failed, using alignment course instead')
         local fieldWorkCourse, ix = self:getRememberedCourseAndIx()
         course = self:createAlignmentCourse(fieldWorkCourse, ix)
+        if not course then
+            -- Hand a very short/degenerate approach to the guarded near start.
+            self.state = self.states.WORK_START_REACHED
+            self.job:setStartPosition(self.startPosition)
+            self:setCurrentTaskFinished()
+            return
+        end
     end
     self.state = self.states.PREPARE_TO_DRIVE
     self:startCourse(course, 1)
@@ -212,7 +246,8 @@ end
 -----------------------------------------------------------------------------------------------------------------------
 ---@param course Course
 function AIDriveStrategyDriveToFieldWorkStart:onWaypointChange(ix, course)
-    if course:isCloseToLastWaypoint(15) then
+    if (self.state == self.states.PREPARE_TO_DRIVE or self.state == self.states.DRIVING_TO_WORK_START) and
+            course:isCloseToLastWaypoint(15) then
         self.state = self.states.WORK_START_REACHED
         -- just in case no one takes the wheel in a few seconds
         self.emergencyBrake:set(false, 2000)

@@ -266,6 +266,13 @@ function CpCourseGeneratorFrame:update(dt)
 		end
 		self.updateTime = g_time + 1000
 		local vehicle = self.cpMenu:getCurrentVehicle()
+		-- The server's measured radius may arrive while this page is open.
+		-- Refresh captions only, without writing the setting back to the server.
+		local mode = self.radiusModeElement and self.radiusModeElement.dataSource
+		if mode and self.radiusModeText ~= mode.texts[2] then
+			self.radiusModeText = mode.texts[2]
+			self.radiusModeElement:setTexts({mode.texts[1], mode.texts[2]})
+		end
 		if vehicle then 
 			if vehicle.getIsCpActive and vehicle:getIsCpActive() then 
 				local status = vehicle:getCpStatus()
@@ -316,6 +323,7 @@ function CpCourseGeneratorFrame:update(dt)
 end
 
 function CpCourseGeneratorFrame:updateSettings(vehicle)
+	CpCourseGeneratorSettings.refreshRadiusForDisplay(vehicle)
 	local settings = vehicle:getCourseGeneratorSettings()
 	local settingsBySubTitle = CpCourseGeneratorSettings.getSettingSetup()
 
@@ -327,6 +335,14 @@ function CpCourseGeneratorFrame:updateSettings(vehicle)
 		layout, self.multiTextPrefab, self.booleanPrefab, 
 		self.sectionHeaderPrefab, settings)
 	CpSettingsUtil.updateGuiElementsBoundToSettings(layout, vehicle)
+	self.radiusModeElement = nil
+	for _, row in ipairs(layout.elements) do
+		if row.aiParameter == settings.autoTurningRadius then
+			self.radiusModeElement = row:getDescendantByName("setting")
+			self.radiusModeText = settings.autoTurningRadius.texts[2]
+			break
+		end
+	end
 
 	settings = vehicle:getCpVineSettings()
 	settingsBySubTitle = CpCourseGeneratorSettings.getVineSettingSetup()
@@ -509,6 +525,7 @@ function CpCourseGeneratorFrame:saveHotspotFilter()
 end
 
 function CpCourseGeneratorFrame:onFrameClose()
+	self.radiusModeElement = nil
 	self:closeMap()
 	g_messageCenter:unsubscribeAll(self)
 	self.jobTypeInstances = {}

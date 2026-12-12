@@ -86,10 +86,51 @@ function Headland:getPassNumber()
     return self.passNumber
 end
 
---- Make sure all corners are rounded to have at least minimumRadius radius.
-function Headland:roundCorners(minimumRadius)
+-- Estimate whether the outer edge of a towed tool can still sweep the original
+-- corner of the work line. Use the two tangents the arc would actually join.
+local function needsBackingTurn(entry, exit, clockwise, radius, towLength, width, boundary)
+    local change = CpMathUtil.getDeltaAngle(entry:getHeading(), exit:getHeading())
+    local angle = math.abs(change)
+    -- Only convex field corners cut into unworked ground. Hairpins aren't headland
+    -- corners in TurnContext and must not be marked as such here.
+    if (change < 0) ~= clockwise or angle >= math.rad(150) then
+        return false
+    end
+
+    -- On the bisector, a tangent arc misses the apex by r * (sec(angle/2) - 1).
+    -- The axle tracks further inside by r - sqrt(r² - length²) in steady state.
+    -- Bound this by the lateral travel of the tractor for short bends. Don't count
+    -- on full offset compensation as the controller blends it in over several points.
+    local halfCos = math.cos(angle / 2)
+    local arcCut = radius * (1 / halfCos - 1)
+    local offTrack = radius - math.sqrt(math.max(0, radius * radius - towLength * towLength))
+    local cutIn = math.min(offTrack, radius * (1 - math.cos(angle)))
+    -- Conservative reach while the implement still points along the incoming edge.
+    local reach = width / 2 * halfCos
+    if arcCut + cutIn <= reach then
+        return false
+    end
+
+    -- Don't invent a corner outside the field or at the intersection of backwards rays.
+    local s, t = entry:calculateIntersectionParameters(exit)
+    return s ~= nil and s < 0 and t > 0 and boundary:isVectorInside(entry:getBase() + t * entry.slope)
+end
+
+--- Round corners to minimumRadius except where a long towed tool would miss the apex.
+function Headland:roundCorners(minimumRadius, towLength, workingWidth, boundary)
     self.logger:debug('round corners to radius %.1f', minimumRadius)
-    self.polygon:ensureMinimumRadius(minimumRadius, false)
+    local keepCorner
+    if towLength then
+        keepCorner = function(entry, exit)
+            local keep = needsBackingTurn(entry, exit, self.clockwise, minimumRadius, towLength, workingWidth, boundary)
+            if keep then
+                self.logger:debug('Keeping corner for backing turn at %d, tow length %.1f m, work width %.1f m',
+                        entry.ix, towLength, workingWidth)
+            end
+            return keep
+        end
+    end
+    self.polygon:ensureMinimumRadius(minimumRadius, false, nil, keepCorner)
     self.polygon:calculateProperties()
 end
 

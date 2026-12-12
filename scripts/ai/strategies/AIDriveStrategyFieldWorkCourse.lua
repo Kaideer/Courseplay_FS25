@@ -33,9 +33,12 @@ AIDriveStrategyFieldWorkCourse.myStates = {
     TEMPORARY = {},
     RETURNING_TO_START = {},
     DRIVING_TO_WORK_START_WAYPOINT = { showTurnContextDebug = true },
+    STOPPING_TO_REALIGN = {},
+    REVERSING_TO_REALIGN = {},
 }
 
 AIDriveStrategyFieldWorkCourse.normalFillLevelFullPercentage = 99.5
+local maxAlignmentAttempts = 2
 
 function AIDriveStrategyFieldWorkCourse:init(task, job)
     AIDriveStrategyCourse.init(self, task, job)
@@ -47,6 +50,7 @@ function AIDriveStrategyFieldWorkCourse:init(task, job)
     self.aiOffsetX, self.aiOffsetZ = 0, 0
     self.debugChannel = CpDebug.DBG_FIELDWORK
     self.waitingForPrepare = CpTemporaryObject(false)
+    self.alignmentAttempts = 0
 end
 
 function AIDriveStrategyFieldWorkCourse:delete()
@@ -87,7 +91,7 @@ function AIDriveStrategyFieldWorkCourse:start(course, startIx, jobParameters)
         self.course = course
         self:startAlignmentTurn(course, startIx)
     else
-        self:debug('Close enough to start waypoint %d, no alignment course needed', startIx)
+        self:debug('Near waypoint %d, check alignment after preparing the tools', startIx)
         self:startCourse(course, startIx)
         self.state = self.states.INITIAL
     end
@@ -147,10 +151,33 @@ function AIDriveStrategyFieldWorkCourse:getDriveData(dt, vX, vY, vZ)
     if not self:updateAIWorkStart() then
         return self:getAIWorkStartDriveData()
     end
-    self:updateFieldworkOffset(self.course)
+    if self:workStartTimedOut() then
+        local x, _, z = self.ppc:getGoalPointPosition()
+        self:stopForFailedAlignment('No progress during work start')
+        return x, z, true, 0, 100
+    end
+    -- Approach paths already target the offset tractor line. Do not apply the
+    -- tool offset twice, or keep an incoming bend's offset on a straight leg.
+    if self.state == self.states.DRIVING_TO_WORK_START_WAYPOINT then
+        self.course:setOffset(self.tightTurnOffset or 0, 0)
+    elseif self.state ~= self.states.REVERSING_TO_REALIGN and
+            self.state ~= self.states.STOPPING_TO_REALIGN and self.state ~= self.states.WAITING_FOR_PATHFINDER then
+        self:updateFieldworkOffset(self.course)
+    end
     self:updateLowFrequencyImplementControllers()
     Markers.refreshMarkerNodes(self.vehicle, self.measuredBackDistance)
 
+    if self.state == self.states.STOPPING_TO_REALIGN then
+        local x, _, z = self.ppc:getGoalPointPosition()
+        local forward = not self.ppc:isReversing()
+        self:setMaxSpeed(0)
+        if not self.frozen and not self:isBeingHeld() and AIUtil.isStopped(self.vehicle) and
+                g_time >= self.alignmentReadyAt then
+            self:planWorkStartApproach()
+        end
+        -- Planning may have stopped the AI or replaced the course.
+        return x, z, forward, 0, 100
+    end
     local moveForwards = not self.ppc:isReversing()
     local gx, gz
 
@@ -178,13 +205,35 @@ function AIDriveStrategyFieldWorkCourse:getDriveData(dt, vX, vY, vZ)
         self.state = self.states.PREPARING
     elseif self.state == self.states.PREPARING then
         self:setMaxSpeed(0)
-        self:startWaitingForLower()
-        self:lowerImplements()
+        self:beginWorkAtWaypoint(self.startWaypointIx)
+    elseif self.state == self.states.REVERSING_TO_REALIGN then
+        local node = self.ppc:getReverserNode(true)
+        if not node or not CpMathUtil.isSameDirection(node, self.vehicle:getAIDirectionNode(), 15) then
+            self:debug('Stopping alignment reverse, trailer no longer straight')
+            self.state = self.states.STOPPING_TO_REALIGN
+            self:setMaxSpeed(0)
+        else
+            self:setMaxSpeed(math.min(self.settings.reverseSpeed:getValue(), 4))
+        end
     elseif self.state == self.states.WAITING_FOR_LOWER then
         self:setMaxSpeed(0)
         if self:getCanContinueWork() then
+            -- Braking while lowering can move a long rig off the target after
+            -- the first alignment check. Do not enter WORKING on that pose.
+            local entry = self.pendingWorkEntry
+            if entry and not WorkStartHandler.isAlignedForWork(self.vehicle, entry.node, entry.offset) then
+                self:requestWorkStartRealignment(self.fieldWorkCourse, entry.ix, entry.context)
+                return gx, gz, moveForwards, 0, 100
+            end
+            self.pendingWorkEntry = nil
             self:debug('all tools ready, start working')
+            self.alignmentAttempts = 0
             self.state = self.states.WORKING
+            if self.initialTurnIx then
+                local ix = self.initialTurnIx
+                self.initialTurnIx = nil
+                self:startTurn(ix)
+            end
         else
             self:debugSparse('waiting for all tools to lower')
         end
@@ -216,6 +265,12 @@ function AIDriveStrategyFieldWorkCourse:getDriveData(dt, vX, vY, vZ)
         end
     elseif self.state == self.states.DRIVING_TO_WORK_START_WAYPOINT then
         self:setMaxSpeed(self.settings.fieldSpeed:getValue())
+        -- Long tools extend the approach course well past the start line,
+        -- so remaining course length alone is not a reliable braking cue.
+        local _, _, dz = localToLocal(self.vehicle:getAIDirectionNode(), self.turnContext.workStartNode, 0, 0, 0)
+        if math.abs(dz + self.frontMarkerDistance) < 8 and not self:is_a(AIDriveStrategyVineFieldWorkCourse) then
+            self:setMaxSpeed(math.min(6, self.settings.turnSpeed:getValue()))
+        end
         local _, _, _, maxSpeed = self.workStarter:getDriveData()
         if maxSpeed ~= nil then
             self:setMaxSpeed(maxSpeed)
@@ -339,17 +394,21 @@ end
 -----------------------------------------------------------------------------------------------------------------------
 function AIDriveStrategyFieldWorkCourse:onWaypointChange(ix, course)
     self:calculateTightTurnOffset()
-    if not self.state ~= self.states.TURNING
-            and self.course:isTurnStartAtIx(ix) then
-        if self.state == self.states.INITIAL or self.state == self.states.PREPARING then
-            self:debug('Waypoint change (%d) to turn start right after starting work, lowering implements.', ix)
-            self:startWaitingForLower()
-            self:lowerImplements()
+    if course == self.fieldWorkCourse and course:isTurnStartAtIx(ix) then
+        self:resetApproachOffset()
+        if self.state == self.states.WORKING then
+            self:startTurn(ix)
+        elseif self.state == self.states.INITIAL or self.state == self.states.PREPARING or
+                self.state == self.states.ROTATING_PLOW or self.state == self.states.UNFOLDING_PLOW or
+                self.state == self.states.WAITING_FOR_LOWER or self.state == self.states.WAITING_FOR_LOWER_DELAYED then
+            -- PPC may report a corner while the AI is still unfolding tools.
+            -- Do not lower or start the turn before the entry check.
+            self.initialTurnIx = ix
         end
-        self:startTurn(ix)
     elseif self.state == self.states.WORKING then
         if (self.course:isOnConnectingPath(ix + 1) and not self.course:isOnConnectingPath(ix)) or
                 self.course:shouldUsePathfinderToNextWaypoint(ix) then
+            self:resetApproachOffset()
             local fm, bm = self:getFrontAndBackMarkers()
             self.turnContext = RowStartOrFinishContext(self.vehicle, self.course, ix, ix, self.turnNodes, self:getWorkWidth(),
                     fm, bm, 0, 0)
@@ -375,8 +434,15 @@ function AIDriveStrategyFieldWorkCourse:onWaypointChange(ix, course)
 end
 
 function AIDriveStrategyFieldWorkCourse:onWaypointPassed(ix, course)
+    if self.state == self.states.STOPPING_TO_REALIGN or self.state == self.states.WAITING_FOR_PATHFINDER then
+        return
+    end
     if course:isLastWaypointIx(ix) then
-        self:onLastWaypointPassed()
+        if self.state == self.states.REVERSING_TO_REALIGN then
+            self.state = self.states.STOPPING_TO_REALIGN
+        else
+            self:onLastWaypointPassed()
+        end
     end
 end
 
@@ -488,6 +554,7 @@ end
 ---@param alignmentCourse Course an optional course if the caller already has one
 ---@param alignmentStartIx number index to start the alignment course (if supplied)
 function AIDriveStrategyFieldWorkCourse:startAlignmentTurn(fieldWorkCourse, startIx, alignmentCourse, alignmentStartIx)
+    self:resetApproachOffset()
     if alignmentCourse then
         -- there is an alignment course, use that one, if there is a start ix, then only
         -- the part starting at startIx
@@ -506,9 +573,196 @@ function AIDriveStrategyFieldWorkCourse:startAlignmentTurn(fieldWorkCourse, star
         self.state = self.states.DRIVING_TO_WORK_START_WAYPOINT
         self:startCourse(self.workStarter:getCourse(), 1)
     else
-        self:debug('Could not create alignment course to first up/down row waypoint, continue without it')
+        self:debug('No alignment course, check position before starting')
+        self.startWaypointIx = startIx
         self:startCourse(fieldWorkCourse, startIx)
         self.state = self.states.INITIAL
+    end
+end
+
+-- Tight-turn compensation belongs to the incoming bend only. Keep the true
+-- tool offset when measuring the next row and building its turn context.
+function AIDriveStrategyFieldWorkCourse:resetApproachOffset()
+    self.tightTurnOffset = 0
+    self:updateFieldworkOffset(self.fieldWorkCourse)
+end
+
+--- Validate even the short start which bypassed the transfer pathfinder. A folded
+--- tool or a reversible plow must be in its working configuration before this check.
+function AIDriveStrategyFieldWorkCourse:beginWorkAtWaypoint(ix)
+    self:resetApproachOffset()
+    local node = self.turnNodes.entryCheck or CpUtil.createNode('entryCheck', 0, 0, 0)
+    self.turnNodes.entryCheck = node
+    self.fieldWorkCourse:setNodeToWaypoint(node, ix)
+    if not self:is_a(AIDriveStrategyVineFieldWorkCourse) then
+        local offset = self.fieldWorkCourse:getOffset()
+        local _, _, dz = localToLocal(self.vehicle:getAIDirectionNode(), node, 0, 0, 0)
+        local marker = self:getImplementLowerEarly() and self.frontMarkerDistance or self.backMarkerDistance
+        local aligned = WorkStartHandler.isAlignedForWork(self.vehicle, node, offset)
+        if aligned and ix == 1 and dz + self.frontMarkerDistance < -2 then
+            -- Being lined up before the boundary is not a reason to lower yet.
+            -- Use the same distance-based lowering as the long approach.
+            if self:limitWorkStartApproach(node, dz) ~= dz then
+                self:requestWorkStartRealignment(self.fieldWorkCourse, ix)
+                return
+            end
+            local approach = Course.createFromNode(self.vehicle, node, 0, dz, -self.frontMarkerDistance - 1, 1, false)
+            self:startAlignmentTurn(self.fieldWorkCourse, ix, approach, 1)
+            return
+        end
+        if not aligned or
+                (ix == 1 and dz + marker > WorkStartHandler.maxStartOverrun) then
+            self:requestWorkStartRealignment(self.fieldWorkCourse, ix)
+            return
+        end
+        self.pendingWorkEntry = {node = node, offset = offset, ix = ix}
+    end
+    self:startWaitingForLower()
+    self:lowerImplements()
+end
+
+--- The engine's blocked timer is disabled when CP requests zero speed. Bound
+--- the time spent waiting on a correction, including a blocked reverse leg.
+--- Frozen/held workers are deliberately stationary and should not time out.
+function AIDriveStrategyFieldWorkCourse:workStartTimedOut()
+    local moving = self.state == self.states.REVERSING_TO_REALIGN or
+            self.state == self.states.DRIVING_TO_WORK_START_WAYPOINT
+    local waiting = self.alignmentAttempts > 0 and
+            (self.state == self.states.STOPPING_TO_REALIGN or self.state == self.states.WAITING_FOR_PATHFINDER)
+    if self.frozen or self:isBeingHeld() or not (moving or waiting or self.pendingWorkEntry) then
+        self.alignmentWatch = nil
+        return false
+    end
+    local ix = moving and self.ppc:getLastPassedWaypointIx() or 0
+    local watch = self.alignmentWatch
+    if not watch or watch.state ~= self.state or watch.course ~= self.course or ix > watch.ix then
+        self.alignmentWatch = {state = self.state, course = self.course, ix = ix, since = g_time}
+        return false
+    end
+    local limit = self.state == self.states.REVERSING_TO_REALIGN and 15000 or 60000
+    return g_time - watch.since > limit
+end
+
+function AIDriveStrategyFieldWorkCourse:stopForFailedAlignment(reason)
+    self:setMaxSpeed(0)
+    self:info('%s, stopping with tools raised', reason)
+    self:raiseImplements()
+    self.vehicle:stopCurrentAIJob(AIMessageCpErrorNoPathFound.new())
+end
+
+--- Queue rather than starting another pathfinder inside a PPC/pathfinder callback.
+--- Retain a corner's actual work start (including overshoot and plow side).
+function AIDriveStrategyFieldWorkCourse:requestWorkStartRealignment(course, ix, turnContext)
+    self:setMaxSpeed(0)
+    self.pendingWorkEntry = nil
+    self.initialTurnIx = nil
+    self.tightTurnOffset = 0
+    self.aiOffsetZ = 0
+    self:raiseImplements()
+    self.alignmentReadyAt = g_time + math.max(500, self:getLoweringDurationMs())
+    self.alignmentWatch = nil
+    self.alignmentAttempts = self.alignmentAttempts + 1
+    self.alignmentBackedUp = false
+    if turnContext and turnContext.turnStartWpIx == turnContext.turnEndWpIx then
+        -- The original start may have been planned before a plow unfolded
+        -- and its actual side offset became known.
+        self:resetApproachOffset()
+        turnContext = nil
+    end
+    self.turnContext = turnContext or RowStartOrFinishContext(self.vehicle, course, ix, ix, self.turnNodes,
+            self:getWorkWidth(), self.frontMarkerDistance, self.backMarkerDistance, 0, self:getTurnEndForwardOffset())
+    self.state = self.states.STOPPING_TO_REALIGN
+    self:debug('Work start at %d missed, stopping to realign (attempt %d)', ix, self.alignmentAttempts)
+end
+
+--- Hybrid A* cannot reverse a trailer through a curve. If we overshot on a
+--- nearly straight approach, first back along the implement axis under the
+--- normal reverse driver and rear proximity sensors. Never back an angled rig
+--- blindly around a corner. Check both collision boxes along the retreat.
+function AIDriveStrategyFieldWorkCourse:tryBackingForAlignment(target, steeringLength)
+    if self.alignmentBackedUp or self.alignmentAttempts > 1 or steeringLength <= 0 or
+            not AIUtil.canBackStraight(self.vehicle) then
+        return false
+    end
+    local reverserNode = self.ppc:getReverserNode(true)
+    local tractor = self.vehicle:getAIDirectionNode()
+    local dx, _, dz = localToLocal(tractor, target, 0, 0, 0)
+    if not reverserNode or not CpMathUtil.isSameDirection(tractor, target, 8) or
+            not CpMathUtil.isSameDirection(reverserNode, tractor, 8) or math.abs(dx) > 1 or
+            dz + self.frontMarkerDistance < -steeringLength then
+        return false
+    end
+    local distance = math.min(12, math.max(4, steeringLength + dz + self.frontMarkerDistance))
+    local constraints = PathfinderConstraints(PathfinderContext(self.vehicle))
+    local tx, _, tz = getWorldTranslation(tractor)
+    local ux, _, uz = localDirectionToWorld(reverserNode, 0, 0, -1)
+    for i = 1, math.ceil(distance) do
+        local d = math.min(i, distance)
+        local pose = PathfinderUtil.getVehiclePositionAsState3D(self.vehicle)
+        pose.x, pose.y, pose.d = tx + d * ux, -(tz + d * uz), d
+        PathfinderUtil.initializeTrailerHeading(pose, constraints.vehicleData)
+        if not constraints:isValidNode(pose) or
+                (self:isTurnOnFieldActive() and not CpFieldUtil.isOnField(pose.x, -pose.y)) then
+            return false
+        end
+    end
+    self:debug('Backing %.1f m to regain a straight approach', distance)
+    self.alignmentBackedUp = true
+    self.state = self.states.REVERSING_TO_REALIGN
+    self.ppc:setShortLookaheadDistance()
+    self:startCourse(Course.createFromNode(self.vehicle, reverserNode, 0, 0, -distance, -1, true), 1)
+    return true
+end
+
+function AIDriveStrategyFieldWorkCourse:planWorkStartApproach()
+    if self.alignmentAttempts > maxAlignmentAttempts then
+        self:stopForFailedAlignment('Cannot align at waypoint ' .. self.turnContext.turnEndWpIx)
+        return
+    end
+    local target = self.turnContext.workStartNode
+    local _, steeringLength = AIUtil.getSteeringParameters(self.vehicle)
+    if self:tryBackingForAlignment(target, steeringLength) then
+        return
+    end
+    local tractor = self.vehicle:getAIDirectionNode()
+    local dx, _, dz = localToLocal(tractor, target, 0, 0, 0)
+    local stopZ = -self.frontMarkerDistance - 1
+    if self.alignmentAttempts == 1 and math.abs(dx) < 0.5 and
+            CpMathUtil.isSameDirection(tractor, target, 5) and dz < stopZ - 3 and
+            self:limitWorkStartApproach(target, dz) == dz then
+        -- If already behind the line, follow it forward to pull the implement
+        -- straight. StartRowOnly appends the remaining segment past the start.
+        self:startCourseToWorkStart(Course.createFromNode(self.vehicle, target, 0, dz, stopZ, 1, false))
+        return
+    end
+    local allowReverse = self:getAllowReversePathfinding() and AIUtil.canReverse(self.vehicle)
+    local context = PathfinderContext(self.vehicle):allowReverse(allowReverse):mustBeAccurate(true)
+            :ignoreFruit(not self.settings.avoidFruit:getValue())
+    local lead = math.max(4, self.turningRadius * 0.5, steeringLength)
+    local offset = math.min(self:getWorkStartApproachOffset(), -self.frontMarkerDistance - lead)
+    local clear = self:limitWorkStartApproach(target, offset - lead)
+    if not clear then
+        self:stopForFailedAlignment('No clear run-in to waypoint ' .. self.turnContext.turnEndWpIx)
+        return
+    end
+    if self.alignmentAttempts == 2 then
+        -- Use more straightening distance if available, otherwise stage closer
+        -- to the line rather than driving further beyond a boundary.
+        offset = clear < offset - 1 and clear or math.min(stopZ - 1, clear + lead / 2)
+    else
+        offset = math.max(offset, clear)
+    end
+    self.state = self.states.WAITING_FOR_PATHFINDER
+    self.pathfinderController:reset()
+    self.pathfinderController:registerListeners(self, self.onWorkStartApproachFound)
+    self.pathfinderController:findPathToNode(context, target, 0, offset, 0)
+end
+
+function AIDriveStrategyFieldWorkCourse:onWorkStartApproachFound(controller, success, course)
+    if success then
+        self:startCourseToWorkStart(course)
+    else
+        self:requestWorkStartRealignment(self.fieldWorkCourse, self.turnContext.turnEndWpIx, self.turnContext)
     end
 end
 
@@ -580,10 +834,7 @@ end
 
 function AIDriveStrategyFieldWorkCourse:onPathfindingFailedToNextWaypoint(controller, lastContext, wasLastRetry, currentRetryAttempt)
     if wasLastRetry then
-        self:debug('Pathfinding to next waypoint failed again, continue directly at waypoint %d', self.waypointToContinueOnFailedPathfinding)
-        self:startWaitingForLower()
-        self:lowerImplements()
-        self:startCourse(self.fieldWorkCourse, self.waypointToContinueOnFailedPathfinding)
+        self:requestWorkStartRealignment(self.fieldWorkCourse, self.waypointToContinueOnFailedPathfinding, self.turnContext)
     else
         self:debug('Pathfinding to next waypoint failed once, retry with disabled collisions')
         lastContext:collisionMask(0)
@@ -596,10 +847,7 @@ function AIDriveStrategyFieldWorkCourse:onPathfindingDoneToNextWaypoint(controll
         self:debug('Pathfinding to next waypoint finished')
         self:startCourseToWorkStart(course)
     else
-        self:debug('Pathfinding to next waypoint failed, continue directly at waypoint %d', self.waypointToContinueOnFailedPathfinding)
-        self:startWaitingForLower()
-        self:lowerImplements()
-        self:startCourse(self.fieldWorkCourse, self.waypointToContinueOnFailedPathfinding)
+        self:requestWorkStartRealignment(self.fieldWorkCourse, self.waypointToContinueOnFailedPathfinding, self.turnContext)
     end
 end
 
@@ -623,9 +871,8 @@ function AIDriveStrategyFieldWorkCourse:startConnectingPath(ix)
     end
     if targetWaypointIx == nil then
         self:debug('Can\'t find end of connecting path, continuing work')
-        self:startWaitingForLower()
-        self:lowerImplements()
         self:startCourse(self.fieldWorkCourse, ix + 1)
+        self:beginWorkAtWaypoint(ix + 1)
     else
         -- set up the turn context for the work starter to use when the pathfinding succeeds
         local fm, bm = self:getFrontAndBackMarkers()
@@ -638,6 +885,10 @@ function AIDriveStrategyFieldWorkCourse:startConnectingPath(ix)
         if #connectingPath < 2 then
             self:debug('Connecting path has only %d waypoint, use an alignment course instead', #connectingPath)
             self.workStarterCourse = self:createAlignmentCourse(self.fieldWorkCourse, targetWaypointIx)
+            if not self.workStarterCourse then
+                self:requestWorkStartRealignment(self.fieldWorkCourse, targetWaypointIx, self.turnContext)
+                return
+            end
         else
             self.workStarterCourse = Course(self.vehicle, connectingPath, true)
         end

@@ -360,9 +360,10 @@ end
 --- Create a corner based on the turn context's start and end waypoints
 ---@param vehicle table
 ---@param r number turning radius in m
-function TurnContext:createCorner(vehicle, r)
-    -- use the average angle of the turn end and the next wp as there is often a bend there
-    local endAngleDeg = self:getAverageEndAngleDeg()
+function TurnContext:createCorner(vehicle, r, useWorkStartHeading)
+    -- A straight backing leg must finish parallel to the work-start marker.
+    -- Other maneuvers can still anticipate the bend at the following waypoint.
+    local endAngleDeg = useWorkStartHeading and self.turnEndWp.angle or self:getAverageEndAngleDeg()
     CpUtil.debugVehicle(CpDebug.DBG_TURN, vehicle, 'start angle: %.1f, end angle: %.1f (from %.1f and %.1f)', self.beforeTurnStartWp.angle,
             endAngleDeg, self.turnEndWp.angle, self.afterTurnEndWp.angle)
     -- use the course X offset as that's the best indication of the current, actual offset X the vehicle is using

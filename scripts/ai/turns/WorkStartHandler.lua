@@ -2,6 +2,46 @@
 ---@class WorkStartHandler
 WorkStartHandler = CpObject()
 
+local maxHeadingError = math.rad(3)
+local maxLateralError = 0.2
+WorkStartHandler.maxStartOverrun = 0.2
+
+local function headingMatches(node, workStartNode)
+    local x, _, z = localDirectionToLocal(node, workStartNode, 0, 0, 1)
+    return math.abs(math.atan2(x, z)) <= maxHeadingError
+end
+
+--- The node is on the tractor's offset course. The working centre must follow the original
+--- row, which is xOffset metres to the left in the node's local frame.
+---@param vehicle table
+---@param workStartNode number
+---@param xOffset number|nil
+---@return boolean
+function WorkStartHandler.isAlignedForWork(vehicle, workStartNode, xOffset)
+    local directionNode = vehicle:getAIDirectionNode()
+    local dx = localToLocal(directionNode, workStartNode, 0, 0, 0)
+    if math.abs(dx) > maxLateralError or not headingMatches(directionNode, workStartNode) then
+        return false
+    end
+    -- A front mower and its two side units have different centre lines. Check each
+    -- implement's heading, but centre the combined working width on the row.
+    local outerLeft, outerRight = -math.huge, math.huge
+    for _, object in pairs(vehicle:getChildVehicles()) do
+        local left, right = WorkWidthUtil.getAIMarkers(object, true)
+        if left then
+            if object ~= vehicle and not headingMatches(object.rootNode, workStartNode) then
+                return false
+            end
+            -- Reversible plows may swap the two markers.
+            local leftX = localToLocal(left, workStartNode, 0, 0, 0)
+            local rightX = localToLocal(right, workStartNode, 0, 0, 0)
+            outerLeft = math.max(outerLeft, leftX, rightX)
+            outerRight = math.min(outerRight, leftX, rightX)
+        end
+    end
+    return outerLeft == -math.huge or math.abs((outerLeft + outerRight) / 2 - (xOffset or 0)) <= maxLateralError
+end
+
 ---@param vehicle table
 ---@param driveStrategy AIDriveStrategyFieldWorkCourse
 function WorkStartHandler:init(vehicle, driveStrategy, turnContext)
@@ -9,6 +49,11 @@ function WorkStartHandler:init(vehicle, driveStrategy, turnContext)
     self.vehicle = vehicle
     self.driveStrategy = driveStrategy
     self.turnContext = turnContext
+    -- Derive the actual target offset once. The course offset can change during a turn,
+    -- e.g. when a reversible plow switches sides.
+    self.xOffset = worldToLocal(turnContext.turnEndWpNode.node, turnContext.turnEndWp:getPosition())
+    -- Vine rows have their own intake alignment and stopping logic.
+    self.requireAlignment = not driveStrategy:is_a(AIDriveStrategyVineFieldWorkCourse)
     self.settings = vehicle:getCpSettings()
     self.objectsAlreadyLowered = {}
     self.nObjectsAlreadyLowered = 0
@@ -24,6 +69,10 @@ function WorkStartHandler:init(vehicle, driveStrategy, turnContext)
             self.logger:debug(self.vehicle, '%s has no AI markers, no need to lower', CpUtil.getName(object))
         end
     end
+end
+
+function WorkStartHandler:isAligned(workStartNode)
+    return not self.requireAlignment or WorkStartHandler.isAlignedForWork(self.vehicle, workStartNode, self.xOffset)
 end
 
 ---@return boolean true if all implements are being lowered (they not necessarily have been completely lowered yet)
@@ -42,7 +91,8 @@ end
 ---@param reversing boolean are we reversing? When reversing towards the work start, we'll have to lower all implements at the
 --- same time, once all of them are beyond the work start node.
 ---@return number distance between the work start and the implement furthest to the work start in meters,
----<0 when driving forward, nil when driving backwards
+---<0 when driving forward
+---@return boolean true if an implement would miss the start and we need another approach
 function WorkStartHandler:lowerImplementsAsNeeded(workStartNode, reversing)
     local function lowerThis(object)
         self.objectsAlreadyLowered[object] = true
@@ -52,19 +102,29 @@ function WorkStartHandler:lowerImplementsAsNeeded(workStartNode, reversing)
         object:aiImplementStartLine()
     end
 
-    local allShouldBeLowered, dz = true, 0
+    local aligned = self:isAligned(workStartNode)
+    local allShouldBeLowered, dz = aligned, 0
+    local missedStart = not aligned and self:oneLowered()
     for object in pairs(self.objectsToLower) do
-        local shouldLowerThis, thisDz = self:shouldLowerThisImplement(object, workStartNode, reversing)
+        local shouldLowerThis, thisDz = self:shouldLowerThisImplement(object, workStartNode, reversing, aligned)
         -- this must be called before the implement is lowered, for instance to rotate the plow before lowering it.
         -- ideally, this should all be in the PlowController since it is internal to the plow.
         self.driveStrategy:raiseControllerEvent(AIDriveStrategyCourse.onTurnEndProgressEvent,
                 workStartNode, reversing, shouldLowerThis, self.turnContext:shouldPlowBeOnTheLeft())
+        -- The ending phase can begin while the tractor is still crossing the row.
+        -- Retry once the tool reaches the line on the final forward approach. In
+        -- reverse there is still room to straighten up behind the line.
+        if self.requireAlignment and not reversing and not self.objectsAlreadyLowered[object] and
+                thisDz > WorkStartHandler.maxStartOverrun and
+                self.turnContext:isDirectionCloseToEndDirection(self.vehicle:getAIDirectionNode(), 30) then
+            missedStart = true
+        end
         if reversing then
             dz = math.max(dz, thisDz)
             allShouldBeLowered = allShouldBeLowered and shouldLowerThis
         else
             dz = math.min(dz, thisDz)
-            if shouldLowerThis and not self.objectsAlreadyLowered[object] then
+            if shouldLowerThis and not missedStart and not self.objectsAlreadyLowered[object] then
                 lowerThis(object)
                 if self:oneLowered() then
                     self.driveStrategy:raiseControllerEvent(AIDriveStrategyCourse.onLoweringEvent)
@@ -83,7 +143,7 @@ function WorkStartHandler:lowerImplementsAsNeeded(workStartNode, reversing)
         self.driveStrategy:raiseControllerEvent(AIDriveStrategyCourse.onLoweringEvent)
         self.vehicle:raiseStateChange(VehicleStateChange.AI_START_LINE)
     end
-    return dz
+    return dz, missedStart
 end
 
 ---@param object table is a vehicle or implement object with AI markers (marking the working area of the implement)
@@ -91,9 +151,9 @@ end
 --- the implement should be in the working position after a turn
 ---@param reversing boolean are we reversing? When reversing towards the turn end point, we must lower the implements
 --- when we are _behind_ the turn end node (dz < 0), otherwise once we reach it (dz > 0)
----@return boolean, number the second one is true when the first is valid, and the distance to the work start
---- in meters ,< 0 when driving forward, 0 > when driving backwards.
-function WorkStartHandler:shouldLowerThisImplement(object, workStartNode, reversing)
+---@param aligned boolean whether the entire rig is ready to start work on this line
+---@return boolean, number whether to lower, signed distance to the work start in metres
+function WorkStartHandler:shouldLowerThisImplement(object, workStartNode, reversing, aligned)
     local aiLeftMarker, aiRightMarker, aiBackMarker = WorkWidthUtil.getAIMarkers(object, true)
     local dxLeft, _, dzLeft = localToLocal(aiLeftMarker, workStartNode, 0, 0, 0)
     local dxRight, _, dzRight = localToLocal(aiRightMarker, workStartNode, 0, 0, 0)
@@ -109,7 +169,9 @@ function WorkStartHandler:shouldLowerThisImplement(object, workStartNode, revers
         loweringDistance = math.min(self.vehicle.lastSpeed, self.settings.turnSpeed:getValue() / 3600) *
                 self.driveStrategy:getLoweringDurationMs() + 0.5 -- vehicle.lastSpeed is in meters per millisecond
     end
-    local aligned = CpMathUtil.isSameDirection(object.rootNode, workStartNode, 15)
+    if not self.requireAlignment then
+        aligned = CpMathUtil.isSameDirection(object.rootNode, workStartNode, 15)
+    end
     -- some implements, especially plows may have the left and right markers offset longitudinally
     -- so if the implement is aligned with the row direction already, then just take the front one
     -- if not aligned, work with an average
@@ -118,9 +180,16 @@ function WorkStartHandler:shouldLowerThisImplement(object, workStartNode, revers
     self.logger:debugSparse(self.vehicle, '%s: dzLeft = %.1f, dzRight = %.1f, aligned = %s, dzFront = %.1f, dxFront = %.1f, dzBack = %.1f, loweringDistance = %.1f, reversing %s',
             CpUtil.getName(object), dzLeft, dzRight, aligned, dzFront, dxFront, dzBack, loweringDistance, tostring(reversing))
     local dz = self.driveStrategy:getImplementLowerEarly() and dzFront or dzBack
-    if reversing then
+    if self.requireAlignment and not aligned then
+        return false, dz
+    elseif reversing then
         return dz < 0, dz
     else
+        -- Ordinary fieldwork already checks the offset-adjusted working centre in isAligned.
+        -- Keep the original lateral check for specialized turns.
+        if self.requireAlignment then
+            return dz > -loweringDistance, dz
+        end
         -- dz will be negative as we are behind the target node. Also, dx must be close enough, otherwise
         -- we'll lower them way too early if approaching the turn end from the side at about 90° (and we
         -- want a constant value here, certainly not the loweringDistance which changes with the current speed

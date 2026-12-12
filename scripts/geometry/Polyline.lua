@@ -466,7 +466,8 @@ end
 ---@param makeCorners boolean if true, make corners for turn maneuvers instead of rounding them.
 ---@param maxCrossTrackError number|nil maximum cross track error allowed before we start adjusting corners,
 ---defaults to CourseGenerator.cMaxCrossTrackError
-function Polyline:ensureMinimumRadius(r, makeCorners, maxCrossTrackError)
+---@param keepCorner? fun(entry: CourseGenerator.Slider, exit: CourseGenerator.Slider): boolean optionally preserve individual turns instead of rounding them
+function Polyline:ensureMinimumRadius(r, makeCorners, maxCrossTrackError, keepCorner)
 
     ---@param entry CourseGenerator.Slider
     ---@param exit CourseGenerator.Slider
@@ -485,7 +486,17 @@ function Polyline:ensureMinimumRadius(r, makeCorners, maxCrossTrackError)
         return { corner }
     end
 
+    local function overlapsTurn(entry, exit)
+        for ix = entry.ix + 1, exit.ix do
+            if self:at(ix).isCorner then
+                return true
+            end
+        end
+        return false
+    end
+
     local wrappedAround = false
+    local hasSharpCorners = makeCorners
     local currentIx
     local nextIx = 1
     repeat
@@ -501,6 +512,7 @@ function Polyline:ensureMinimumRadius(r, makeCorners, maxCrossTrackError)
             local entry = CourseGenerator.Slider(self, currentIx, 0)
             local exit = CourseGenerator.Slider(self, currentIx, 0)
             local rMin
+            local coversPolygon
             -- we can move back a lot when rounding corners, but otherwise, limit that as we may end up
             -- being outside of the field with the corner...
             local step, totalMoved, maxDistanceToMove = 0.2, 0, r * (makeCorners and 2 or 10)
@@ -510,6 +522,10 @@ function Polyline:ensureMinimumRadius(r, makeCorners, maxCrossTrackError)
                 entry:move(-step)
                 exit:move(step)
                 totalMoved = totalMoved + step
+                -- On a small inner pass a large requested radius can make the
+                -- sliders meet on the far side. Leave at least two other vertices.
+                coversPolygon = self:is_a(Polygon) and exit.ix - entry.ix > #self - 2
+                if coversPolygon then break end
                 rMin = entry:getRadiusTo(exit)
                 -- use a limit a bit over r, to make sure the Dubins generated won't end
                 -- up as a loop because it can't fit between entry and exit
@@ -517,7 +533,15 @@ function Polyline:ensureMinimumRadius(r, makeCorners, maxCrossTrackError)
             -- entry and exit are now far enough, so use the Dubins solver to effortlessly create a nice
             -- arc between the two, or, to make it a sharp corner, find the intersection of entry and exit
             local adjustedCornerVertices
-            if makeCorners then
+            -- Evaluate the complete bend, not just the angle between two short sampled edges.
+            -- Use the same limit on tangent extension as for explicitly requested sharp turns.
+            if coversPolygon then
+                self.logger:debug('ensureMinimumRadius (%s): insufficient space for radius %.1f', debugId, r)
+            elseif keepCorner and hasSharpCorners and overlapsTurn(entry, exit) then
+                -- A neighbouring arc must not erase an already selected turn, even across index 1.
+                self.logger:debug('ensureMinimumRadius (%s): preserving adjacent turn', debugId)
+            elseif makeCorners or (keepCorner and totalMoved < 2 * r and keepCorner(entry, exit)) then
+                hasSharpCorners = true
                 if totalMoved < maxDistanceToMove then
                     adjustedCornerVertices = makeCorner(entry, exit)
                 else
@@ -553,8 +577,8 @@ function Polyline:ensureMinimumRadius(r, makeCorners, maxCrossTrackError)
         end
     until wrappedAround or currentIx >= #self
 
-    self:ensureMinimumEdgeLength(CourseGenerator.cMinEdgeLength)
-    if makeCorners then
+    self:ensureMinimumEdgeLength(CourseGenerator.cMinEdgeLength, keepCorner and hasSharpCorners and math.rad(10) or nil)
+    if hasSharpCorners then
         self:ensureMaximumEdgeLength(CourseGenerator.cMaxEdgeLength)
     end
     self:calculateProperties()
