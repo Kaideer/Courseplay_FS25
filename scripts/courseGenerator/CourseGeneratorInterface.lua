@@ -67,25 +67,24 @@ function CourseGeneratorInterface:triggerCallback(...)
     end
 end
 
--- Only override rounding when the tractor can actually back the implement into a corner.
--- Use the pivot-to-axle distance used by the turn controller, not the shop length.
-local function getHeadlandTowLength(vehicle, context)
-    if context.nHeadlands == 0 or context.nHeadlandsWithRoundCorners == 0 or not context.sharpenCorners then
-        return nil
+-- The selected radius controls the shape. Use the physical minimum as well
+-- when estimating the room needed for a maneuver, even in manual radius mode.
+local function configureHeadlandCorners(context, vehicle, settings)
+    local mode = CpCourseGeneratorSettings.getEffectiveHeadlandCornerMode(settings)
+    if context.nHeadlands == 0 or mode == CpCourseGeneratorSettings.HEADLAND_CORNER_MANUAL then
+        context:setSharpenCorners(settings.sharpenCorners:getValue())
+        context:setHeadlandsWithRoundCorners(settings.headlandsWithRoundCorners:getValue())
+        return
     end
-    local implement = AIUtil.getFirstReversingImplementWithWheels(vehicle, true)
-    if not implement or not implement.steeringAxleNode then
-        return nil
-    end
-    local settings = vehicle:getCpSettings()
-    if settings.loopTurnsOnHeadland:getValue() or not AIUtil.canBackStraight(vehicle, implement) then
-        return nil
-    end
-    local length = AIUtil.getTowBarLength(vehicle)
-    -- Match the tight-turn compensation threshold and leave short implements alone.
-    if length and length > math.max(context.turningRadius / 3, context:getHeadlandWorkingWidth() / 2) then
-        return length
-    end
+    -- Neither hidden manual control is consulted or overwritten here.
+    local rig = context.countRig or CpHeadlandPlanner.measure(vehicle, settings)
+    context.cornerPolicy = {
+        preferSharp = mode == CpCourseGeneratorSettings.HEADLAND_CORNER_PREFER_SHARP,
+        width = context:getHeadlandWorkingWidth(),
+        towLength = rig.towLength,
+        requiredRadius = rig.requiredRadius,
+        canReverse = rig.canReverse
+    }
 end
 
 ---@param fieldPolygon table [{x, z}]
@@ -100,10 +99,24 @@ function CourseGeneratorInterface:generate(fieldPolygon,
                                            islandPolygons
 )
     CourseGenerator.clearDebugObjects()
+    self.generatedCourse = nil
+    if not fieldPolygon or #fieldPolygon < 3 then
+        CpCourseGeneratorSettings.setHeadlandResult(vehicle, settings, nil, nil)
+        return false
+    end
     local field = CourseGenerator.Field('', 0, CpMathUtil.pointsFromGame(fieldPolygon))
 
-    local context = CourseGenerator.FieldworkContext(field, settings.workWidth:getValue(),
-            CpCourseGeneratorSettings.getEffectiveTurningRadius(vehicle, settings), settings.numberOfHeadlands:getValue())
+    local radius = CpCourseGeneratorSettings.getEffectiveTurningRadius(vehicle, settings)
+    local rig
+    if CpCourseGeneratorSettings.isAutoHeadlandCount(settings) then
+        -- Re-measure after any last hitch/width change. Keep the user's
+        -- manual zero or nonzero value entirely out of the generated data.
+        rig = CpHeadlandPlanner.measure(vehicle, settings)
+        CpCourseGeneratorSettings.setHeadlandResult(vehicle, settings, rig, nil)
+    end
+    local context = CourseGenerator.FieldworkContext(field, settings.workWidth:getValue(), radius,
+            rig and rig.count or settings.numberOfHeadlands:getValue())
+    context.countRig = rig
     local rowPatternNumber = settings.centerMode:getValue()
     if rowPatternNumber == CourseGenerator.RowPattern.ALTERNATING and settings.rowsToSkip:getValue() == 0 then
         context:setRowPattern(CourseGenerator.RowPatternAlternating())
@@ -126,8 +139,7 @@ function CourseGeneratorInterface:generate(fieldPolygon,
     context:setHeadlandFirst(settings.startOnHeadland:getValue())
     context:setHeadlandClockwise(settings.headlandClockwise:getValue())
     context:setHeadlandOverlap(settings.headlandOverlapPercent:getValue())
-    context:setSharpenCorners(settings.sharpenCorners:getValue())
-    context:setHeadlandsWithRoundCorners(settings.headlandsWithRoundCorners:getValue())
+    configureHeadlandCorners(context, vehicle, settings)
     context:setAutoRowAngle(settings.autoRowAngle:getValue())
     -- the Course Generator UI uses the geographical direction angles (0 - North, 90 - East, etc), convert it to
     -- the mathematical angle (0 - x+, 90 - y+, etc)
@@ -177,9 +189,6 @@ function CourseGeneratorInterface:generate(fieldPolygon,
                 end
         )
     else
-        -- A convoy's route cannot assume all members share this tractor's
-        -- trailer and reversing capabilities. Only adapt regular single rigs.
-        context.headlandTowLength = getHeadlandTowLength(vehicle, context)
         status, self.generatedCourse = xpcall(
                 function()
                     return CourseGenerator.FieldworkCourse(context)
@@ -192,7 +201,8 @@ function CourseGeneratorInterface:generate(fieldPolygon,
     end
 
     -- return on exception or if the result is not usable
-    if not status or self.generatedCourse == nil then
+    if not status or self.generatedCourse == nil or self.generatedCourse.generationFailed then
+        self.generatedCourse = nil
         return false
     end
 
@@ -204,7 +214,14 @@ function CourseGeneratorInterface:generate(fieldPolygon,
     local course = Course.createFromGeneratedCourse(vehicle, self.generatedCourse,
             settings.workWidth:getValue(), numberOfHeadlands, settings.multiTools:getValue(),
             settings.headlandClockwise:getValue(), settings.islandHeadlandClockwise:getValue(), not settings.useBaseLineEdge:getValue())
+    if not course or course:getNumberOfWaypoints() < 2 then
+        self.generatedCourse = nil
+        return false
+    end
     self:setCourse(vehicle, course)
+    if rig then
+        CpCourseGeneratorSettings.setHeadlandResult(vehicle, settings, rig, numberOfHeadlands)
+    end
     return true, course
 end
 

@@ -3,6 +3,22 @@
 ---@class HeadlandConnector
 local HeadlandConnector = {}
 
+-- A dedicated corner needs an incoming and an outgoing tangent. Starting
+-- exactly on its apex can lose the turn at the join of the first and last
+-- waypoint. Prefer the nearest straight section on an adaptive perimeter.
+local function getStartIx(pass, startLocation)
+    if type(startLocation) ~= 'table' then return startLocation end
+    local polygon = pass:getPolygon()
+    if pass.adaptiveCorners then
+        local candidate = polygon:findClosestVertexToPoint(startLocation, function(v)
+            return not v.isCorner and not polygon:at(v.ix - 1).isCorner and not polygon:at(v.ix + 1).isCorner
+        end)
+        if candidate then return candidate.ix end
+    end
+    local closest = polygon:findClosestVertexToPoint(startLocation)
+    return closest and closest.ix
+end
+
 ---@param headlands CourseGenerator.Headland[] array of headland passes, the first being the closest to the boundary (so for a field,
 --- index 1 is the outermost headland pass, for an island, index 1 is the innermost)
 ---@param startLocation Vector|number will start working on the outermost headland as close as possible to
@@ -15,9 +31,8 @@ function HeadlandConnector.connectHeadlandsFromOutside(headlands, startLocation,
     if #headlands < 1 then
         return headlandPath
     end
-    local startIx = type(startLocation) == 'table' and
-            headlands[1]:getPolygon():findClosestVertexToPoint(startLocation).ix or
-            startLocation
+    local startIx = getStartIx(headlands[1], startLocation)
+    if not startIx then return nil end
     -- make life easy: make headland polygons always start where the transition to the next headland is.
     -- In _setContext() we already took care of the direction, so the headland is always worked in the
     -- increasing indices
@@ -25,6 +40,7 @@ function HeadlandConnector.connectHeadlandsFromOutside(headlands, startLocation,
     for i = 1, #headlands - 1 do
         local transitionEndIx = headlands[i]:connectTo(headlands[i + 1], 1, workingWidth,
                 turningRadius, true)
+        if not transitionEndIx then return nil end
         -- rebase to the next vertex so the first waypoint of the next headland is right after the transition
         headlands[i + 1].polygon:rebase(transitionEndIx + 1)
         headlandPath:appendMany(headlands[i]:getPath())
@@ -49,9 +65,8 @@ function HeadlandConnector.connectHeadlandsFromInside(headlands, startLocation, 
     if #headlands < 1 then
         return headlandPath
     end
-    local startIx = type(startLocation) == 'table' and
-            headlands[#headlands]:getPolygon():findClosestVertexToPoint(startLocation).ix or
-            startLocation
+    local startIx = getStartIx(headlands[#headlands], startLocation)
+    if not startIx then return nil end
     -- make life easy: make headland polygons always start where the transition to the next headland is.
     -- In _setContext() we already took care of the direction, so the headland is always worked in the
     -- increasing indices
@@ -59,6 +74,7 @@ function HeadlandConnector.connectHeadlandsFromInside(headlands, startLocation, 
     for i = #headlands, 2, -1 do
         local transitionEndIx = headlands[i]:connectTo(headlands[i - 1], 1, workingWidth,
                 turningRadius, false)
+        if not transitionEndIx then return nil end
         -- rebase to the next vertex so the first waypoint of the next headland is right after the transition
         headlands[i - 1].polygon:rebase(transitionEndIx + 1)
         headlandPath:appendMany(headlands[i]:getPath())

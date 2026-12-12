@@ -625,8 +625,9 @@ end
 --- the time spent waiting on a correction, including a blocked reverse leg.
 --- Frozen/held workers are deliberately stationary and should not time out.
 function AIDriveStrategyFieldWorkCourse:workStartTimedOut()
+    local corner = self.state == self.states.TURNING and self.aiTurn and self.aiTurn.guardedHeadland
     local moving = self.state == self.states.REVERSING_TO_REALIGN or
-            self.state == self.states.DRIVING_TO_WORK_START_WAYPOINT
+            self.state == self.states.DRIVING_TO_WORK_START_WAYPOINT or corner
     local waiting = self.alignmentAttempts > 0 and
             (self.state == self.states.STOPPING_TO_REALIGN or self.state == self.states.WAITING_FOR_PATHFINDER)
     if self.frozen or self:isBeingHeld() or not (moving or waiting or self.pendingWorkEntry) then
@@ -634,12 +635,14 @@ function AIDriveStrategyFieldWorkCourse:workStartTimedOut()
         return false
     end
     local ix = moving and self.ppc:getLastPassedWaypointIx() or 0
+    local course = self.ppc:getCourse()
     local watch = self.alignmentWatch
-    if not watch or watch.state ~= self.state or watch.course ~= self.course or ix > watch.ix then
-        self.alignmentWatch = {state = self.state, course = self.course, ix = ix, since = g_time}
+    if not watch or watch.state ~= self.state or watch.course ~= course or ix > watch.ix then
+        self.alignmentWatch = {state = self.state, course = course, ix = ix, since = g_time}
         return false
     end
-    local limit = self.state == self.states.REVERSING_TO_REALIGN and 15000 or 60000
+    local backing = self.state == self.states.REVERSING_TO_REALIGN or (corner and self.ppc:isReversing())
+    local limit = backing and 15000 or 60000
     return g_time - watch.since > limit
 end
 
@@ -719,9 +722,10 @@ function AIDriveStrategyFieldWorkCourse:planWorkStartApproach()
         self:stopForFailedAlignment('Cannot align at waypoint ' .. self.turnContext.turnEndWpIx)
         return
     end
-    local target = self.turnContext.workStartNode
+    local target = self.turnContext.recoveryTarget or self.turnContext.workStartNode
+    local forwardOnly = self.turnContext.forwardOnlyRecovery
     local _, steeringLength = AIUtil.getSteeringParameters(self.vehicle)
-    if self:tryBackingForAlignment(target, steeringLength) then
+    if not forwardOnly and self:tryBackingForAlignment(target, steeringLength) then
         return
     end
     local tractor = self.vehicle:getAIDirectionNode()
@@ -735,9 +739,12 @@ function AIDriveStrategyFieldWorkCourse:planWorkStartApproach()
         self:startCourseToWorkStart(Course.createFromNode(self.vehicle, target, 0, dz, stopZ, 1, false))
         return
     end
-    local allowReverse = self:getAllowReversePathfinding() and AIUtil.canReverse(self.vehicle)
+    local allowReverse = not forwardOnly and self:getAllowReversePathfinding() and AIUtil.canReverse(self.vehicle)
     local context = PathfinderContext(self.vehicle):allowReverse(allowReverse):mustBeAccurate(true)
             :ignoreFruit(not self.settings.avoidFruit:getValue())
+    if forwardOnly and self:isTurnOnFieldActive() then
+        context:offFieldPenalty(100)
+    end
     local lead = math.max(4, self.turningRadius * 0.5, steeringLength)
     local offset = math.min(self:getWorkStartApproachOffset(), -self.frontMarkerDistance - lead)
     local clear = self:limitWorkStartApproach(target, offset - lead)
@@ -759,6 +766,11 @@ function AIDriveStrategyFieldWorkCourse:planWorkStartApproach()
 end
 
 function AIDriveStrategyFieldWorkCourse:onWorkStartApproachFound(controller, success, course)
+    if success and self.turnContext.forwardOnlyRecovery then
+        -- The pathfinder penalizes leaving the field but does not forbid it.
+        local check = CpHeadlandTurnCheck(self.vehicle, self:isTurnOnFieldActive())
+        success = check:forwardClear(course, 1, course:getNumberOfWaypoints())
+    end
     if success then
         self:startCourseToWorkStart(course)
     else
@@ -985,7 +997,8 @@ function AIDriveStrategyFieldWorkCourse:setOffsetX()
 end
 
 function AIDriveStrategyFieldWorkCourse:calculateTightTurnOffset()
-    if self.state == self.states.WORKING or self.state == self.states.DRIVING_TO_WORK_START_WAYPOINT then
+    if self.state == self.states.WORKING or (self.state == self.states.DRIVING_TO_WORK_START_WAYPOINT
+            and not self.turnContext.forwardOnlyRecovery) then
         -- when rounding small islands or to start on a course with curves
         self.tightTurnOffset = AIUtil.calculateTightTurnOffset(self.vehicle, self.turningRadius, self.course,
                 self.tightTurnOffset)

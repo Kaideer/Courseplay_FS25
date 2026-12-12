@@ -119,6 +119,14 @@ function AITurn:startRecoveryTurn(...)
 end
 
 function AITurn:onBlocked()
+    if self.guardedHeadland then
+        -- The generic recovery backs up first when reverse pathfinding is
+        -- disabled. Do not send a trailer back along a blocked corner.
+        -- Until the current edge is complete keep the worker at the obstacle.
+        -- The no-progress timer will stop it if the obstruction persists.
+        if self.cornerCheck then self.blockedCorner = true end
+        return
+    end
     self:startRecoveryTurn(1 * self.turningRadius)
 end
 
@@ -231,6 +239,13 @@ function AITurn:getGoalPointForTurn(moveForwards, isLeftTurn)
 end
 
 function AITurn:getDriveData(dt)
+    if self.blockedCorner then
+        self:requestWorkStartRealignment()
+        return nil, nil, nil, 0
+    end
+    if self.cornerCheck and not self:canContinueCorner() then
+        return nil, nil, nil, 0
+    end
     local maxSpeed = self:getForwardSpeed()
     local gx, gz, moveForwards
     if self.state == self.states.INITIALIZING then
@@ -337,6 +352,13 @@ function AITurn:releaseTurnListeners()
 end
 
 function AITurn:requestWorkStartRealignment()
+    if self.replanning then return end
+    self.replanning = true
+    if self.guardedHeadland then
+        -- Keep the exact turn end and never retry the rejected backing leg.
+        self.turnContext.forwardOnlyRecovery = true
+        self.turnContext.recoveryTarget = self:getLowerImplementNode()
+    end
     self:debug('Missed work start alignment at waypoint %d, requesting another approach', self.turnContext.turnEndWpIx)
     self:releaseTurnListeners()
     self.driveStrategy:requestWorkStartRealignment(self.driveStrategy.fieldWorkCourse, self.turnContext.turnEndWpIx, self.turnContext)
@@ -475,9 +497,31 @@ function CourseTurn:init(vehicle, driveStrategy, ppc, proximityController, turnC
     self.forceTightTurnOffset = false
     self.enableTightTurnOffset = false
     self.fieldWorkCourse = fieldWorkCourse
+    local boundary = turnContext.turnEndWp:getBoundaryId()
+    self.guardedHeadland = self.name == 'CourseTurn' and fieldWorkCourse:getMultiTools() == 1 and
+            turnContext:isHeadlandCorner() and turnContext.turnEndWp:isHeadlandTurn() and
+            (not boundary or boundary == CourseGenerator.Headland.boundaryIdPrefix)
+end
+
+--- Check both the automatic and the shortened direction changes. PPC can
+--- switch to the last reverse leg directly in ENDING_TURN.
+function CourseTurn:canContinueCorner()
+    local reverse = self.ppc:isReversing() == true
+    local changing = self.cornerReversing ~= reverse
+    if changing and (not AIUtil.isStopped(self.vehicle) or g_time < self.cornerReadyAt) then
+        return false
+    end
+    if reverse and not self.cornerCheck:reverseClear(self.ppc, changing) then
+        self:debug('Headland backing leg no longer clear or aligned')
+        self:requestWorkStartRealignment()
+        return false
+    end
+    self.cornerReversing = reverse
+    return true
 end
 
 function CourseTurn:getForwardSpeed()
+    if self.guardedHeadland then return AITurn.getForwardSpeed(self) end
     if self.turnCourse then
         local currentWpIx = self.turnCourse:getCurrentWaypointIx()
         if self.turnCourse:getDistanceFromFirstWaypoint(currentWpIx) > 10 and
@@ -532,7 +576,24 @@ function CourseTurn:startTurn()
     local canTurnOnField = AITurn.canTurnOnField(self.turnContext, self.vehicle, self.workWidth, self.turningRadius)
     if self.turnContext:isHeadlandCorner() then
         self:debug('Starting a headland corner turn')
-        self:generateCalculatedTurn()
+        if self.guardedHeadland then
+            if not self.settings.loopTurnsOnHeadland:getValue() and not AIUtil.canBackAtHeadland(self.vehicle) then
+                self:debug('Current rig cannot back at this saved corner, plan a forward approach')
+                self:requestWorkStartRealignment()
+                return
+            end
+            self.driveStrategy:setMaxSpeed(0)
+            self.cornerCheck = CpHeadlandTurnCheck(self.vehicle, self.driveStrategy:isTurnOnFieldActive())
+            local legs = self:generateCalculatedTurn()
+            if not self.turnCourse or not self.cornerCheck:canFollow(self.turnCourse, legs) then
+                self:debug('Not enough room for headland turn, plan a forward approach')
+                self:requestWorkStartRealignment()
+                return
+            end
+            self.cornerReadyAt = g_time + math.max(500, self.driveStrategy:getLoweringDurationMs())
+        else
+            self:generateCalculatedTurn()
+        end
         self.state = self.states.TURNING
     elseif self.turnContext:isPathfinderTurn(2 * self.turningRadius, self.workWidth) then
         self:debug('Starting a pathfinder turn on headland')
@@ -561,6 +622,10 @@ function CourseTurn:startTurn()
         end
     end
     if self.state == self.states.TURNING then
+        if not self.turnCourse then
+            self:requestWorkStartRealignment()
+            return
+        end
         self.ppc:setCourse(self.turnCourse)
         self.ppc:initialize(1)
     end
@@ -632,7 +697,10 @@ function CourseTurn:onWaypointChange(ix)
     if self.turnCourse then
         -- A cusp is not a tight bend. Applying the previous arc's lateral
         -- correction here would move the trailer's straight backing line.
-        if self.forceTightTurnOffset and (self.turnCourse:isReverseAt(ix) or self.turnCourse:switchingDirectionAt(ix)) then
+        if self.guardedHeadland or (self.forceTightTurnOffset and
+                (self.turnCourse:isReverseAt(ix) or self.turnCourse:switchingDirectionAt(ix))) then
+            -- The tool is raised and backed into place. Shifting this arc for
+            -- cut-in would move it outside the area checked for obstacles.
             self.tightTurnOffset = 0
             self.turnCourse:setOffset(0, 0)
         elseif self.forceTightTurnOffset or (self.enableTightTurnOffset and self.turnCourse:getUseTightTurnOffset(ix)) then
@@ -737,6 +805,7 @@ function CourseTurn:generateCalculatedTurn()
         end
     end
     self.turnCourse = turnManeuver:getCourse()
+    return turnManeuver.tractorLegs
 end
 
 function CourseTurn:generatePathfinderTurn(useHeadland)
@@ -773,6 +842,10 @@ function CourseTurn:onPathfindingDone(path)
     else
         self:debug('No path found in %d ms, falling back to normal turn course generator', g_currentMission.time - (self.pathfindingStartedAt or 0))
         self:generateCalculatedTurn()
+        if not self.turnCourse then
+            self:requestWorkStartRealignment()
+            return
+        end
     end
     self.ppc:setCourse(self.turnCourse)
     self.ppc:initialize(1)

@@ -12,12 +12,31 @@ local FieldworkCourse = CpObject()
 function FieldworkCourse:init(context)
     self.logger = Logger('FieldworkCourse', nil, CpDebug.DBG_COURSES)
     self:_setContext(context)
+    if context.countRig then
+        local count, space = CourseGenerator.HeadlandCount.estimate(context, context.countRig, self.boundary)
+        self.nHeadlands = count
+        self.nHeadlandsWithRoundCorners = math.min(count, context.nHeadlandsWithRoundCorners)
+        context:setHeadlands(count)
+        self.logger:debug('Headlands: rig %d (%.1f m), field %d (%.1f m), row-end need %.1f m, center %.1f x %.1f m, limited %s',
+                context.countRig.count, context.countRig.depth, count, space.depth, space.requiredDepth,
+                space.centerLength, space.centerWidth, tostring(space.limited))
+    end
     self.headlandPath = Polyline()
     self.circledIslands = {}
     self.headlandCache = CourseGenerator.CacheMap()
 
     self.logger:debug('### Generating headlands around the field perimeter ###')
-    self:generateHeadlands()
+    if self:generateHeadlands() == false then
+        -- No valid first pass. Do not silently replace the requested course
+        -- with a center-only course through the same inaccessible boundary.
+        self.generationFailed = true
+        return
+    end
+    if context.countRig then
+        self:reserveCenter()
+        context:setHeadlands(self.nHeadlands)
+        self.logger:debug('Headlands after contour and center checks: %d', self.nHeadlands)
+    end
     self.logger:debug('### Setting up islands ###')
     self:setupAndSortIslands()
 
@@ -30,6 +49,10 @@ function FieldworkCourse:init(context)
         self.logger:debug('### Connecting headlands (%d) from the outside towards the inside ###', #self.headlands)
         self.headlandPath = CourseGenerator.HeadlandConnector.connectHeadlandsFromOutside(self.headlands,
                 context.startLocation, self:_getHeadlandWorkingWidth(), self.context.turningRadius)
+        if not self.headlandPath then
+            self.generationFailed = true
+            return
+        end
         self:routeHeadlandsAroundSmallIslands(self.headlandPath)
         self.logger:debug('### Generating up/down rows ###')
         self:generateCenter()
@@ -37,16 +60,46 @@ function FieldworkCourse:init(context)
         -- here, make the center first as we want to start on the headlands where the center was finished
         self.logger:debug('### Generating up/down rows ###')
         local endOfLastRow = self:generateCenter()
+        if context.countRig and not endOfLastRow then
+            self.generationFailed = true
+            return
+        end
         self.logger:debug('### Connecting headlands (%d) from the inside towards the outside ###', #self.headlands)
         self.headlandPath = CourseGenerator.HeadlandConnector.connectHeadlandsFromInside(self.headlands,
                 endOfLastRow, self:_getHeadlandWorkingWidth(), self.context.turningRadius)
+        if not self.headlandPath then
+            self.generationFailed = true
+            return
+        end
         self:routeHeadlandsAroundSmallIslands(self.headlandPath)
     end
 
+    if context.countRig and #self.center:getBlocks() == 0 then
+        self.logger:warning('No workable center rows left, rejecting incomplete course')
+        self.generationFailed = true
+        return
+    end
     if self.context.bypassIslands then
         self:bypassSmallIslandsInCenter()
         self.logger:debug('### Bypassing big islands in the center: create path around them ###')
         self:circleBigIslands(self:getPath())
+    end
+end
+
+--- Validate against the actual shaped innermost pass before connecting any
+--- headlands. The center needs half a swath on either side of its first row.
+--- Discard only inner passes, without regenerating the field or the row layout.
+function FieldworkCourse:reserveCenter()
+    local width = self.context:getCenterRowSpacing()
+    while self.nHeadlands > 0 do
+        local inner = self.headlands[self.nHeadlands]:getPolygon()
+        if inner and inner:getArea() > width * width then
+            local room = CourseGenerator.Headland(inner, self.context.headlandClockwise, 0, width, false, inner)
+            if room:isValid() and room:getPolygon():getArea() > 0 and inner:isVectorInside(room:getPolygon()[1]) then
+                break
+            end
+        end
+        self:_removeHeadland(self.nHeadlands)
     end
 end
 
@@ -132,11 +185,12 @@ end
 --- Generate the headlands based on the current context
 function FieldworkCourse:generateHeadlands()
     self.headlands = {}
+    if self.context.cornerPolicy then
+        return self:generateAdaptiveHeadlands()
+    end
     self.logger:debug('generating %d headland(s) with round corners, then %d with sharp corners',
             self.nHeadlandsWithRoundCorners, self.nHeadlands - self.nHeadlandsWithRoundCorners)
-    -- A rounded inner pass can already have cut off the tip before we offset it outwards.
-    -- For long towed tools, assess corners on the outer pass first and build inwards.
-    if self.nHeadlandsWithRoundCorners > 0 and not self.context.headlandTowLength then
+    if self.nHeadlandsWithRoundCorners > 0 then
         self:generateHeadlandsFromInside()
         if self.nHeadlands > self.nHeadlandsWithRoundCorners and #self.headlands < self.nHeadlands then
             self:generateHeadlandsFromOutside(self.boundary,
@@ -148,12 +202,36 @@ function FieldworkCourse:generateHeadlands()
     end
 end
 
-local function shapeHeadland(headland, context, boundary)
-    if context.headlandTowLength and headland:getPassNumber() <= context.nHeadlandsWithRoundCorners then
-        headland:roundCorners(context.turningRadius, context.headlandTowLength, context:getHeadlandWorkingWidth(), boundary)
-    elseif context.sharpenCorners then
-        headland:sharpenCorners(context.turningRadius)
+--- Build each pass from the *unmodified* offset contour. An arc on one pass
+--- must not erase the corner before the next pass can make its own decision.
+--- The actual previous pass remains the outer limit for the optimized path.
+function FieldworkCourse:generateAdaptiveHeadlands()
+    local context = self.context
+    local policy = context.cornerPolicy
+    policy.fieldBoundary = self.boundary
+    local rawBoundary, outer = self.boundary, self.boundary
+    for i = 1, self.nHeadlands do
+        local distance = i == 1 and self:_getHeadlandOffset(i) or self:_getHeadlandWorkingWidth(i)
+        local pass = CourseGenerator.Headland(rawBoundary, context.headlandClockwise, i, distance, false, rawBoundary)
+        if pass:isValid() then
+            rawBoundary = pass:getPolygon():clone()
+            if pass:optimizeCorners(context.turningRadius, policy, outer) and pass:isValid() then
+                local path = pass:getPolygon()
+                if outer:isVectorInside(path[1]) and not path:intersects(outer) then
+                    pass.adaptiveCorners = true
+                    self.headlands[i] = pass
+                    outer = path
+                end
+            end
+        end
+        if not self.headlands[i] then
+            -- As with manual generation, reduce the count when the field
+            -- narrows. Only accepted passes may define the center boundary.
+            self:_removeHeadland(i)
+            return i > 1
+        end
     end
+    return true
 end
 
 --- Generate headlands around the field, starting with the outermost one.
@@ -174,12 +252,16 @@ function FieldworkCourse:generateHeadlandsFromOutside(boundary, firstHeadlandWid
         self:_removeHeadland(startIx)
         return
     end
-    shapeHeadland(self.headlands[startIx], self.context, self.boundary)
+    if self.context.sharpenCorners then
+        self.headlands[startIx]:sharpenCorners(self.context.turningRadius)
+    end
     for i = startIx + 1, self.nHeadlands do
         self.headlands[i] = CourseGenerator.Headland(self.headlands[i - 1]:getPolygon(), self.context.headlandClockwise, i,
                 self:_getHeadlandWorkingWidth(i), false, self.headlands[1]:getPolygon())
         if self.headlands[i]:isValid() then
-            shapeHeadland(self.headlands[i], self.context, self.headlands[i - 1]:getPolygon())
+            if self.context.sharpenCorners then
+                self.headlands[i]:sharpenCorners(self.context.turningRadius)
+            end
         else
             self:_removeHeadland(i)
             break
@@ -212,6 +294,22 @@ function FieldworkCourse:generateHeadlandsFromInside()
     for i = self.nHeadlandsWithRoundCorners - 1, 1, -1 do
         self.headlands[i] = CourseGenerator.Headland(self.headlands[i + 1]:getPolygon(), self.context.headlandClockwise, i,
                 self:_getHeadlandWorkingWidth(i + 1), true, self.boundary)
+        if not self.headlands[i]:isValid() then
+            -- The inside-out offset couldn't fit. Rebuild the rounded passes
+            -- from the field, reducing the count only when necessary.
+            self.headlands = {}
+            for j = 1, self.nHeadlandsWithRoundCorners do
+                local pass = CourseGenerator.Headland(self.boundary, self.context.headlandClockwise, j,
+                        self:_getHeadlandOffset(j), false, self.boundary)
+                if not pass:isValid() then
+                    self:_removeHeadland(j)
+                    return
+                end
+                pass:roundCorners(self.context.turningRadius)
+                self.headlands[j] = pass
+            end
+            return
+        end
         self.headlands[i]:roundCorners(self.context.turningRadius)
     end
 end
@@ -324,6 +422,10 @@ function FieldworkCourse:circleBigIslands(path, vehicle)
             -- 'inside' since with islands, everything is backwards
             local headlandPath = CourseGenerator.HeadlandConnector.connectHeadlandsFromInside(islandHeadlands,
                     slider.ix, self:_getHeadlandWorkingWidth(), self.context.turningRadius)
+            if not headlandPath then
+                self.generationFailed = true
+                return
+            end
 
             -- from the row end to the start of the headland, we instruct the driver to use
             -- the pathfinder.
@@ -414,13 +516,17 @@ end
 function FieldworkCourse:_removeHeadland(n)
     -- If this is invalid, all above it (generated from this) must be invalid, remove them all so
     -- #self.headlands is not confused.
-    for i = n, #self.headlands do
+    for i = n, self.nHeadlands do
         self.headlands[i] = nil
     end
     self.nHeadlands = n - 1
     self.nHeadlandsWithRoundCorners = math.min(self.nHeadlands, self.nHeadlandsWithRoundCorners)
-    self.logger:error('could not generate headland %d, course has %d headlands, %d rounded',
-            n, self.nHeadlands, self.nHeadlandsWithRoundCorners)
+    if self.context.countRig then
+        self.logger:debug('Not enough space for pass %d, keeping %d complete passes', n, self.nHeadlands)
+    else
+        self.logger:error('could not generate headland %d, course has %d headlands, %d rounded',
+                n, self.nHeadlands, self.nHeadlandsWithRoundCorners)
+    end
 end
 
 function FieldworkCourse:_getCachedHeadlands(boundaryId)

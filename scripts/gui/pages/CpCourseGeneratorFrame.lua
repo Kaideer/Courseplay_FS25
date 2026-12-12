@@ -253,6 +253,39 @@ function CpCourseGeneratorFrame:initialize(menu)
 	self.generateCoursePending = false
 end
 
+-- Binary selectors copy their captions on binding. Update the copy without
+-- calling setDataSource again, which would also send a setting change in MP.
+local function refreshModeCaption(element, previous)
+	local mode = element and element.dataSource
+	if mode and previous ~= mode.texts[2] then
+		element:setTexts({mode.texts[1], mode.texts[2]})
+		return mode.texts[2]
+	end
+	return previous
+end
+
+-- Direct numeric input and changes from peers can bypass the option click callback.
+-- Only reflow the controls when a setting affecting their visibility has changed.
+local function headlandLayoutKey(settings)
+	return table.concat({settings.autoHeadlandCount.current, settings.numberOfHeadlands.current,
+		settings.multiTools.current, settings.narrowField.current, settings.headlandCornerMode.current,
+		settings.autoTurningRadius.current}, "/")
+end
+
+function CpCourseGeneratorFrame:refreshGeneratorCaptions(vehicle, layoutWillUpdate)
+	local mode = self.headlandCountModeElement and self.headlandCountModeElement.dataSource
+	if not vehicle or not mode or mode.vehicle ~= vehicle then return end
+	CpCourseGeneratorSettings.refreshHeadlandEstimate(vehicle)
+	self.headlandCountModeText = refreshModeCaption(self.headlandCountModeElement, self.headlandCountModeText)
+	self.radiusModeText = refreshModeCaption(self.radiusModeElement, self.radiusModeText)
+	local key = headlandLayoutKey(vehicle:getCourseGeneratorSettings())
+	if key ~= self.headlandLayoutKey and not layoutWillUpdate then
+		local layout = self.subCategoryPages[self.CATEGRORIES.BASIC_SETTINGS]:getDescendantByName("layout")
+		CpSettingsUtil.updateGuiElementsBoundToSettings(layout, vehicle)
+	end
+	self.headlandLayoutKey = key
+end
+
 function CpCourseGeneratorFrame:update(dt)
 	if self.updateTime < g_time then
 		for i = 1, self.activeWorkerList:getItemCount() do
@@ -266,13 +299,8 @@ function CpCourseGeneratorFrame:update(dt)
 		end
 		self.updateTime = g_time + 1000
 		local vehicle = self.cpMenu:getCurrentVehicle()
-		-- The server's measured radius may arrive while this page is open.
-		-- Refresh captions only, without writing the setting back to the server.
-		local mode = self.radiusModeElement and self.radiusModeElement.dataSource
-		if mode and self.radiusModeText ~= mode.texts[2] then
-			self.radiusModeText = mode.texts[2]
-			self.radiusModeElement:setTexts({mode.texts[1], mode.texts[2]})
-		end
+		-- Catch deferred attachment updates, text input and server measurements.
+		self:refreshGeneratorCaptions(vehicle)
 		if vehicle then 
 			if vehicle.getIsCpActive and vehicle:getIsCpActive() then 
 				local status = vehicle:getCpStatus()
@@ -324,6 +352,7 @@ end
 
 function CpCourseGeneratorFrame:updateSettings(vehicle)
 	CpCourseGeneratorSettings.refreshRadiusForDisplay(vehicle)
+	CpCourseGeneratorSettings.refreshHeadlandEstimate(vehicle)
 	local settings = vehicle:getCourseGeneratorSettings()
 	local settingsBySubTitle = CpCourseGeneratorSettings.getSettingSetup()
 
@@ -336,11 +365,15 @@ function CpCourseGeneratorFrame:updateSettings(vehicle)
 		self.sectionHeaderPrefab, settings)
 	CpSettingsUtil.updateGuiElementsBoundToSettings(layout, vehicle)
 	self.radiusModeElement = nil
+	self.headlandCountModeElement = nil
+	self.headlandLayoutKey = headlandLayoutKey(settings)
 	for _, row in ipairs(layout.elements) do
 		if row.aiParameter == settings.autoTurningRadius then
 			self.radiusModeElement = row:getDescendantByName("setting")
 			self.radiusModeText = settings.autoTurningRadius.texts[2]
-			break
+		elseif row.aiParameter == settings.autoHeadlandCount then
+			self.headlandCountModeElement = row:getDescendantByName("setting")
+			self.headlandCountModeText = settings.autoHeadlandCount.texts[2]
 		end
 	end
 
@@ -526,6 +559,7 @@ end
 
 function CpCourseGeneratorFrame:onFrameClose()
 	self.radiusModeElement = nil
+	self.headlandCountModeElement = nil
 	self:closeMap()
 	g_messageCenter:unsubscribeAll(self)
 	self.jobTypeInstances = {}
@@ -581,7 +615,9 @@ function CpCourseGeneratorFrame:onClickBack(force)
 end
 
 function CpCourseGeneratorFrame:onClickCpMultiTextOption(_, guiElement)
-	CpSettingsUtil.updateGuiElementsBoundToSettings(guiElement.parent.parent, self.cpMenu:getCurrentVehicle())
+	local vehicle = self.cpMenu:getCurrentVehicle()
+	self:refreshGeneratorCaptions(vehicle, true)
+	CpSettingsUtil.updateGuiElementsBoundToSettings(guiElement.parent.parent, vehicle)
 end
 
 function CpCourseGeneratorFrame:updateCourseGenerator(visible, vehicle)
@@ -594,6 +630,8 @@ function CpCourseGeneratorFrame:updateCourseGenerator(visible, vehicle)
 		end
 		self:updateSettings(vehicle)
 	else
+		self.radiusModeElement = nil
+		self.headlandCountModeElement = nil
 		self:updateSubCategoryPages(self.CATEGRORIES.IN_GAME_MAP)
 		self.subCategoryPaging:setDisabled(true)
 		for ix=1, self.NUM_CATEGORIES do 
@@ -614,6 +652,7 @@ function CpCourseGeneratorFrame:updateSubCategoryPages(state)
 	self.subCategoryTabs[state]:setSelected(true)
 	local layout = self.subCategoryPages[state]:getDescendantByName("layout")
 	if layout then
+		self:refreshGeneratorCaptions(self.cpMenu:getCurrentVehicle())
 		self:closeMap()
 		self.settingsSliderBox:setVisible(true)
 		self.ingameMap:setVisible(false)
@@ -1163,6 +1202,7 @@ function CpCourseGeneratorFrame:generateFieldworkCourse()
 	self.generateCoursePending = true
 	self.currentJob:onClickGenerateFieldWorkCourse(function(course)
 		self.generateCoursePending = false
+		self:refreshGeneratorCaptions(self.cpMenu:getCurrentVehicle())
 		if not course then
 			InfoDialog.show(g_i18n:getText('CP_error_could_not_generate_course'),
 				nil, nil, DialogElement.TYPE_ERROR)

@@ -296,8 +296,14 @@
     <text name="CP_vehicle_courseGeneratorSetting_subTitle_island" text="障碍绕行设置"/>
     <text name="CP_vehicle_courseGeneratorSetting_workWidth_title" text="工作宽度"/>
     <text name="CP_vehicle_courseGeneratorSetting_workWidth_tooltip" text="调整工作宽度。 调整范围: 0 - 50"/>
-    <text name="CP_vehicle_courseGeneratorSetting_numberOfHeadlands_title" text="车辆围绕地块工作的圈数"/>
-    <text name="CP_vehicle_courseGeneratorSetting_numberOfHeadlands_tooltip" text="车辆围绕地块工作的圈数，（田地边缘）绕行的次数。 调整范围: 0 - 40"/>
+    <text name="CP_vehicle_courseGeneratorSetting_autoHeadlandCount_title" text="地头圈数计算方式"/>
+    <text name="CP_vehicle_courseGeneratorSetting_autoHeadlandCount_tooltip" text="自动模式先按机组尺寸和转弯空间预估圈数。生成路线后，田地校验显示本田实际采用的圈数。切换到手动可恢复原值。"/>
+    <text name="CP_vehicle_courseGeneratorSetting_autoHeadlandCount_manual" text="手动设置"/>
+    <text name="CP_vehicle_courseGeneratorSetting_autoHeadlandCount_automatic" text="自动计算"/>
+    <text name="CP_vehicle_courseGeneratorSetting_autoHeadlandCount_estimate" text="自动（机组预估 %d 圈）"/>
+    <text name="CP_vehicle_courseGeneratorSetting_autoHeadlandCount_validated" text="自动（预估 %d / 田地校验 %d 圈）"/>
+    <text name="CP_vehicle_courseGeneratorSetting_numberOfHeadlands_title" text="地头总圈数"/>
+    <text name="CP_vehicle_courseGeneratorSetting_numberOfHeadlands_tooltip" text="手动设置沿田边作业的圈数（0–40）。设为 0 时不生成地头。多车作业和狭窄田地沿用手动值。"/>
     <text name="CP_vehicle_courseGeneratorSetting_headlandOverlapPercent_title" text="绕行线路重叠范围"/>
     <text name="CP_vehicle_courseGeneratorSetting_headlandOverlapPercent_tooltip" text="以工作宽度的百分比重叠地头路径。 调整范围: 0 - 25"/>
     <text name="CP_vehicle_courseGeneratorSetting_fieldMargin_title" text="田地边界"/>
@@ -330,10 +336,15 @@
     <text name="CP_vehicle_courseGeneratorSetting_spiralFromInside_tooltip" text="从内部开始螺旋。"/>
     <text name="CP_vehicle_courseGeneratorSetting_evenRowWidth_title" text="均分车道"/>
     <text name="CP_vehicle_courseGeneratorSetting_evenRowWidth_tooltip" text="减小工作宽度，以实现所有车道的均匀分布。"/>
+    <text name="CP_vehicle_courseGeneratorSetting_headlandCornerMode_title" text="地头转角模式"/>
+    <text name="CP_vehicle_courseGeneratorSetting_headlandCornerMode_tooltip" text="推荐自动优化，逐圈按漏耕风险选择转角。手动设置按圆角圈数和尖角开关规划。优先尖角在机具和空间允许时转弯、倒车并对齐。切换模式会保留手动值。"/>
+    <text name="CP_vehicle_courseGeneratorSetting_headlandCornerMode_automatic" text="自动优化"/>
+    <text name="CP_vehicle_courseGeneratorSetting_headlandCornerMode_manual" text="手动设置"/>
+    <text name="CP_vehicle_courseGeneratorSetting_headlandCornerMode_preferSharp" text="优先尖角"/>
     <text name="CP_vehicle_courseGeneratorSetting_sharpenCorners_title" text="尖角优化"/>
-    <text name="CP_vehicle_courseGeneratorSetting_sharpenCorners_tooltip" text="对小于所选转弯半径的急弯，规划单独的转弯动作。长牵引农具允许倒车时，圆角地头也会尽量保留容易漏耕的尖角。"/>
+    <text name="CP_vehicle_courseGeneratorSetting_sharpenCorners_tooltip" text="仅影响指定圆角圈以外的地头。开启后为急弯安排单独的转向动作，关闭时沿原轮廓作业。"/>
     <text name="CP_vehicle_courseGeneratorSetting_headlandsWithRoundCorners_title" text="圆角地头圈数"/>
-    <text name="CP_vehicle_courseGeneratorSetting_headlandsWithRoundCorners_tooltip" text="从最外圈开始优先使用圆角的地头圈数。设为 0 可关闭圆角处理。"/>
+    <text name="CP_vehicle_courseGeneratorSetting_headlandsWithRoundCorners_tooltip" text="从最外圈向内，指定圈数使用圆角，优先于尖角优化。剩余各圈按尖角优化开关处理。设为 0 时，开关作用于全部圈。"/>
     <text name="CP_vehicle_courseGeneratorSetting_autoTurningRadius_title" text="转弯半径计算方式"/>
     <text name="CP_vehicle_courseGeneratorSetting_autoTurningRadius_tooltip" text="自动取车辆与全部挂具所需的最大转弯半径。圆角和尖角优化都使用这个半径。切换到自动会保留手动值。"/>
     <text name="CP_vehicle_courseGeneratorSetting_autoTurningRadius_manual" text="手动"/>

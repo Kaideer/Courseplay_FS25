@@ -46,8 +46,15 @@ function FieldworkContext:init(field, workingWidth, turningRadius, nHeadlands)
 end
 
 function FieldworkContext:log()
-    self.logger:debug('working width: %.1f, turning radius: %.1f, headlands: %d, %d with round corners, clockwise %s',
-            self.workingWidth, self.turningRadius, self.nHeadlands, self.nHeadlandsWithRoundCorners, self.headlandClockwise)
+    local p = self.cornerPolicy
+    if p then
+        self.logger:debug('headlands: %d, corners: %s, width %.1f, radius %.1f (rig %.1f), tow %.1f, can back %s, clockwise %s',
+                self.nHeadlands, p.preferSharp and 'prefer sharp' or 'auto', p.width, self.turningRadius,
+                p.requiredRadius, p.towLength, tostring(p.canReverse), tostring(self.headlandClockwise))
+    else
+        self.logger:debug('working width: %.1f, turning radius: %.1f, headlands: %d, %d with round corners, clockwise %s',
+                self.workingWidth, self.turningRadius, self.nHeadlands, self.nHeadlandsWithRoundCorners, self.headlandClockwise)
+    end
     self.logger:debug('field corner radius: %.1f, sharpen corners: %s, bypass islands: %s, headlands around islands %d, island headland cw %s',
             self.fieldCornerRadius, self.sharpenCorners, self.bypassIslands, self.nIslandHeadlands, self.islandHeadlandClockwise)
     self.logger:debug('row pattern: %s, row angle auto: %s, %.1fº, even row distribution: %s, use baseline edge: %s, small overlaps: %s',

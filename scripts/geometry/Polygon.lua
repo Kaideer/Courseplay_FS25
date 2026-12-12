@@ -36,9 +36,11 @@ function Polygon:rebase(base, reverse)
 end
 
 function Polygon:getRawIndex(n)
-    -- whoever came up with the idea of 1 based indexing in lua, was terribly wrong,
-    -- so for now we just wrap around once so we don't need a division
-    if n > #self then
+    -- Most steps only wrap once. A large radius on a short island can put
+    -- a slider more than one full circuit away from its starting index.
+    if #self > 0 and (n > 2 * #self or n <= -#self) then
+        return (n - 1) % #self + 1
+    elseif n > #self then
         return n - #self
     elseif n < 1 then
         return n + #self
@@ -289,15 +291,18 @@ function Polygon:moveForward(ix, d, isValidFunc)
 end
 
 function Polygon:getSmallestRadiusWithinDistance(ix, dForward, dBackward)
+    -- One circuit is sufficient, even when the requested transition is
+    -- longer than a tiny inner pass or there are zero-length edges.
+    ix = self:getRawIndex(ix)
     local i, dElapsed, minRadius = ix, 0, math.huge
-    while dElapsed < dBackward do
+    while dElapsed < dBackward and ix - i < #self do
         dElapsed = dElapsed + self:at(i):getEntryEdge():getLength()
         local r = self:at(i):getRadius()
         minRadius = r < minRadius and r or minRadius
         i = i - 1
     end
     i, dElapsed = ix, 0
-    while dElapsed < dForward do
+    while dElapsed < dForward and i - ix < #self do
         dElapsed = dElapsed + self:at(i):getExitEdge():getLength()
         local r = self:at(i):getRadius()
         minRadius = r < minRadius and r or minRadius

@@ -296,8 +296,14 @@
     <text name="CP_vehicle_courseGeneratorSetting_subTitle_island" text="Einstellungen Insel"/>
     <text name="CP_vehicle_courseGeneratorSetting_workWidth_title" text="Arbeitsbreite"/>
     <text name="CP_vehicle_courseGeneratorSetting_workWidth_tooltip" text="Arbeitsbreite. Wert: 0 - 55"/>
+    <text name="CP_vehicle_courseGeneratorSetting_autoHeadlandCount_title" text="Vorgewende berechnen"/>
+    <text name="CP_vehicle_courseGeneratorSetting_autoHeadlandCount_tooltip" text="Die Automatik schätzt die Anzahl der Bahnen anhand von Gespann und Wendebedarf. Nach der Kursberechnung zeigt der Feldwert die tatsächliche Anzahl. Manuell gilt der gespeicherte Wert."/>
+    <text name="CP_vehicle_courseGeneratorSetting_autoHeadlandCount_manual" text="Manuell"/>
+    <text name="CP_vehicle_courseGeneratorSetting_autoHeadlandCount_automatic" text="Automatisch"/>
+    <text name="CP_vehicle_courseGeneratorSetting_autoHeadlandCount_estimate" text="Auto (geschätzt %d)"/>
+    <text name="CP_vehicle_courseGeneratorSetting_autoHeadlandCount_validated" text="Auto (Schätzung %d / Feld %d)"/>
     <text name="CP_vehicle_courseGeneratorSetting_numberOfHeadlands_title" text="Anzahl Vorgewende"/>
-    <text name="CP_vehicle_courseGeneratorSetting_numberOfHeadlands_tooltip" text="Anzahl der Vorgewende. Wert: 0 - 40"/>
+    <text name="CP_vehicle_courseGeneratorSetting_numberOfHeadlands_tooltip" text="0 bis 40 Bahnen einstellen. 0 erzeugt kein Vorgewende. Für mehrere Fahrzeuge und schmale Felder gilt die manuelle Anzahl."/>
     <text name="CP_vehicle_courseGeneratorSetting_headlandOverlapPercent_title" text="Vorgewende-Überlappung"/>
     <text name="CP_vehicle_courseGeneratorSetting_headlandOverlapPercent_tooltip" text="Überlappung der Vorgewende in % der Arbeitsbreite. Wert: 0 - 25"/>
     <text name="CP_vehicle_courseGeneratorSetting_fieldMargin_title" text="Feldgrenze"/>
@@ -330,10 +336,15 @@
     <text name="CP_vehicle_courseGeneratorSetting_spiralFromInside_tooltip" text="Startet die Spirale von innen."/>
     <text name="CP_vehicle_courseGeneratorSetting_evenRowWidth_title" text="Gleichmäßige Bahnenbreite"/>
     <text name="CP_vehicle_courseGeneratorSetting_evenRowWidth_tooltip" text="Reduziert die Arbeitsbreite um eine gleichmäßige Verteilung über alle Bahnen zu erreichen."/>
-    <text name="CP_vehicle_courseGeneratorSetting_sharpenCorners_title" text="Vorgewende-Ecken"/>
-    <text name="CP_vehicle_courseGeneratorSetting_sharpenCorners_tooltip" text="Wenn aktiv, werden die Ecken des Feldes als scharfe Ecken generiert."/>
-    <text name="CP_vehicle_courseGeneratorSetting_headlandsWithRoundCorners_title" text="Anzahl runde Ecken"/>
-    <text name="CP_vehicle_courseGeneratorSetting_headlandsWithRoundCorners_tooltip" text="Anzahl der Vorgewende mit runden Ecken, beginnend mit dem ersten Vorgewende."/>
+    <text name="CP_vehicle_courseGeneratorSetting_headlandCornerMode_title" text="Ecken im Vorgewende"/>
+    <text name="CP_vehicle_courseGeneratorSetting_headlandCornerMode_tooltip" text="Die Automatik prüft jede Ecke jeder Bahn auf mögliche Lücken. Manuell gelten die gespeicherten Einstellungen. Bei scharfen Ecken wendet das Gespann mit Rückwärtsfahrt und richtet sich aus, wenn Gerät und Platz es erlauben."/>
+    <text name="CP_vehicle_courseGeneratorSetting_headlandCornerMode_automatic" text="Automatisch (empfohlen)"/>
+    <text name="CP_vehicle_courseGeneratorSetting_headlandCornerMode_manual" text="Manuell"/>
+    <text name="CP_vehicle_courseGeneratorSetting_headlandCornerMode_preferSharp" text="Scharfe Ecken bevorzugen"/>
+    <text name="CP_vehicle_courseGeneratorSetting_sharpenCorners_title" text="Ecken zuspitzen"/>
+    <text name="CP_vehicle_courseGeneratorSetting_sharpenCorners_tooltip" text="Plant bei engen Kurven auf Bahnen ohne abgerundete Ecken eigene Wendemanöver. Bei ausgeschalteter Option folgt das Gespann der ursprünglichen Kontur."/>
+    <text name="CP_vehicle_courseGeneratorSetting_headlandsWithRoundCorners_title" text="Bahnen mit runden Ecken"/>
+    <text name="CP_vehicle_courseGeneratorSetting_headlandsWithRoundCorners_tooltip" text="So viele Bahnen werden von außen nach innen abgerundet. Nur für die übrigen Bahnen gilt die Einstellung zum Zuspitzen der Ecken. Bei 0 gilt sie für alle Bahnen."/>
     <text name="CP_vehicle_courseGeneratorSetting_autoTurningRadius_title" text="Wenderadius berechnen"/>
     <text name="CP_vehicle_courseGeneratorSetting_autoTurningRadius_tooltip" text="Automatisch wird der größte benötigte Radius von Fahrzeug und Geräten für runde und scharfe Ecken verwendet. Der manuelle Wert bleibt gespeichert."/>
     <text name="CP_vehicle_courseGeneratorSetting_autoTurningRadius_manual" text="Manuell"/>

@@ -145,6 +145,7 @@ Changelog 8.1.0.3
 		<sourceFile filename="scripts/courseGenerator/CacheMap.lua"/>
 		<sourceFile filename="scripts/courseGenerator/Field.lua"/>
 		<sourceFile filename="scripts/courseGenerator/FieldworkContext.lua"/>
+		<sourceFile filename="scripts/courseGenerator/HeadlandCount.lua"/>
 		<sourceFile filename="scripts/courseGenerator/FieldworkCourse.lua"/>
 		<sourceFile filename="scripts/courseGenerator/FieldworkCourseHelper.lua"/>
 		<sourceFile filename="scripts/courseGenerator/FieldworkCourseTwoSided.lua"/>
@@ -196,6 +197,7 @@ Changelog 8.1.0.3
 		<sourceFile filename="scripts/pathfinder/PathfinderUtil.lua"/>
 
 		<sourceFile filename="scripts/ai/util/AIUtil.lua"/>
+		<sourceFile filename="scripts/ai/util/CpHeadlandPlanner.lua"/>
 		<sourceFile filename="scripts/ai/util/FillLevelUtil.lua"/>
 		<sourceFile filename="scripts/ai/util/ImplementUtil.lua"/>
 		<sourceFile filename="scripts/ai/util/VehicleSizeScanner.lua"/>
@@ -217,6 +219,7 @@ Changelog 8.1.0.3
 		<sourceFile filename="scripts/ai/VehicleScanner.lua"/>
 		<sourceFile filename="scripts/ai/AIReverseDriver.lua"/>
 
+		<sourceFile filename="scripts/ai/turns/HeadlandTurnCheck.lua"/>
 		<sourceFile filename="scripts/ai/turns/AITurn.lua"/>
 		<sourceFile filename="scripts/ai/turns/Corner.lua"/>
 		<sourceFile filename="scripts/ai/turns/TurnContext.lua"/>

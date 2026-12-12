@@ -150,11 +150,62 @@ function CpCourseGeneratorSettings.refreshRadiusForDisplay(vehicle)
     updateTurningRadiusTexts(spec)
 end
 
+-- Specialized layouts keep the old count and corner controls without changing
+-- the automatic preferences saved for ordinary fields.
+local function usesSpecialHeadlandLayout(settings)
+    return settings.multiTools:getValue() > 1 or settings.narrowField:getValue()
+end
+
+function CpCourseGeneratorSettings.isAutoHeadlandCount(settings)
+    return settings.autoHeadlandCount:getValue() and not usesSpecialHeadlandLayout(settings)
+end
+
+local function updateHeadlandCountText(settings)
+    local mode = settings.autoHeadlandCount
+    local estimate, result = settings.headlandEstimate, settings.headlandResult
+    if estimate and result then
+        mode.texts[2] = string.format(mode:getSubText("validated"), estimate, result.total)
+    elseif estimate then
+        mode.texts[2] = string.format(mode:getSubText("estimate"), estimate)
+    else
+        mode.texts[2] = mode.data.texts[2]
+    end
+end
+
+-- The estimate and the field-specific outcome are local, transient UI data.
+-- Never write them into numberOfHeadlands, which also stores an intentional zero.
+function CpCourseGeneratorSettings.setHeadlandResult(vehicle, settings, rig, total)
+    settings.headlandEstimate = rig and rig.count
+    settings.headlandResult = nil
+    if rig and total ~= nil then
+        settings.headlandResult = {
+            signature = rig.signature, total = total, polygon = vehicle:cpGetFieldPolygon()
+        }
+    end
+    updateHeadlandCountText(settings)
+end
+
+function CpCourseGeneratorSettings.refreshHeadlandEstimate(vehicle)
+    local settings = CpCourseGeneratorSettings.getSpec(vehicle)
+    if not CpCourseGeneratorSettings.isAutoHeadlandCount(settings) then
+        CpCourseGeneratorSettings.setHeadlandResult(vehicle, settings, nil, nil)
+        return
+    end
+    local rig = CpHeadlandPlanner.measure(vehicle, settings)
+    local result = settings.headlandResult
+    if result and (not rig or result.signature ~= rig.signature or vehicle:cpIsFieldBoundaryDetectionRunning()
+            or result.polygon ~= vehicle:cpGetFieldPolygon()) then
+        settings.headlandResult = nil
+    end
+    settings.headlandEstimate = rig and rig.count
+    updateHeadlandCountText(settings)
+end
+
 -- DETACH can fire before the old tool has been removed from the root's child list.
 function CpCourseGeneratorSettings.requestTurningRadiusUpdate(object)
     local vehicle = object.rootVehicle or object
     local spec = CpCourseGeneratorSettings.getSpec(vehicle)
-    if spec and vehicle.isServer then
+    if spec then
         spec.turningRadiusUpdateLoop = g_updateLoopIndex
     end
 end
@@ -178,6 +229,8 @@ function CpCourseGeneratorSettings:onUpdate(savegame)
             (spec.turningRadiusUpdateLoop and spec.turningRadiusUpdateLoop ~= g_updateLoopIndex) then
         spec.turningRadiusUpdateLoop = nil
         refreshTurningRadius(self, spec)
+        -- On first update the saved work width and attachments are both available.
+        CpCourseGeneratorSettings.refreshHeadlandEstimate(self)
     end
     spec.finishedFirstUpdate = true
 end
@@ -221,6 +274,36 @@ end
 
 function CpCourseGeneratorSettings:isManualTurningRadiusVisible()
     return not CpCourseGeneratorSettings.getSpec(self).autoTurningRadius:getValue()
+end
+
+function CpCourseGeneratorSettings:isHeadlandCountModeVisible()
+    return not usesSpecialHeadlandLayout(CpCourseGeneratorSettings.getSpec(self))
+end
+
+function CpCourseGeneratorSettings:isManualHeadlandCountVisible()
+    return not CpCourseGeneratorSettings.isAutoHeadlandCount(CpCourseGeneratorSettings.getSpec(self))
+end
+
+function CpCourseGeneratorSettings.getEffectiveHeadlandCornerMode(settings)
+    if usesSpecialHeadlandLayout(settings) then
+        return CpCourseGeneratorSettings.HEADLAND_CORNER_MANUAL
+    end
+    return settings.headlandCornerMode:getValue()
+end
+
+function CpCourseGeneratorSettings:isHeadlandCornerModeVisible()
+    local settings = CpCourseGeneratorSettings.getSpec(self)
+    return CpCourseGeneratorSettings.hasHeadlandsSelected(self) and not usesSpecialHeadlandLayout(settings)
+end
+
+function CpCourseGeneratorSettings:areManualHeadlandCornersVisible()
+    local settings = CpCourseGeneratorSettings.getSpec(self)
+    -- The two-sided generator joins its own headland blocks. Only the multi-vehicle
+    -- layout still uses both manual values, even if the single-vehicle mode is Auto.
+    if not CpCourseGeneratorSettings.hasHeadlandsSelected(self) then return false end
+    if settings.multiTools:getValue() > 1 then return true end
+    return not settings.narrowField:getValue() and
+            settings.headlandCornerMode:getValue() == CpCourseGeneratorSettings.HEADLAND_CORNER_MANUAL
 end
 
 function CpCourseGeneratorSettings:isRowsToSkipVisible()
@@ -319,6 +402,26 @@ function CpCourseGeneratorSettings.getVineSettingSetup(vehicle)
         CpCourseGeneratorSettings.vineSettings.pageTitle
 end
 
+-- Old saves can store settings directly on the specialization or under .settings.
+-- Check names in both formats: legacy index-only entries do not set loadedValue.
+-- Migrate the total count and the corner controls independently. A saved zero
+-- count or disabled sharpening is still a manual preference.
+local function migrateHeadlandSettings(spec, xmlFile, baseKey)
+    local saved = {}
+    local function inspect(_, key)
+        local name = xmlFile:getValue(key .. "#name")
+        if name then saved[name] = true end
+    end
+    xmlFile:iterate(baseKey, inspect)
+    xmlFile:iterate(baseKey .. CpCourseGeneratorSettings.SETTINGS_KEY, inspect)
+    if saved.numberOfHeadlands and not saved.autoHeadlandCount then
+        spec.autoHeadlandCount:setValue(false, true)
+    end
+    if (saved.sharpenCorners or saved.headlandsWithRoundCorners) and not saved.headlandCornerMode then
+        spec.headlandCornerMode:setValue(CpCourseGeneratorSettings.HEADLAND_CORNER_MANUAL, true)
+    end
+end
+
 function CpCourseGeneratorSettings:loadSettings(savegame)
     if savegame == nil or savegame.resetVehicles then return end
     local spec = CpCourseGeneratorSettings.getSpec(self)  
@@ -335,6 +438,10 @@ function CpCourseGeneratorSettings:loadSettings(savegame)
     --- Loads the normal course generator settings.
     CpSettingsUtil.loadFromXmlFile(spec, savegame.xmlFile, 
                         savegame.key .. CpCourseGeneratorSettings.KEY ..  CpCourseGeneratorSettings.SETTINGS_KEY, self)
+
+    if spec.autoHeadlandCount.loadedValue == nil or spec.headlandCornerMode.loadedValue == nil then
+        migrateHeadlandSettings(spec, savegame.xmlFile, savegame.key .. CpCourseGeneratorSettings.KEY)
+    end
 
     --- Loads the vine course generator settings.
     CpSettingsUtil.loadFromXmlFile(spec.vineSettings, savegame.xmlFile, 
@@ -374,6 +481,7 @@ function CpCourseGeneratorSettings:validateSettings()
         setting:refresh()
     end
     updateTurningRadiusTexts(spec)
+    updateHeadlandCountText(spec)
 end
 
 function CpCourseGeneratorSettings:onCpUnitChanged()
@@ -397,19 +505,20 @@ end
 
 function CpCourseGeneratorSettings:hasHeadlandsSelected()
     local spec = CpCourseGeneratorSettings.getSpec(self)  
-    return spec.numberOfHeadlands:getValue() > 0
+    return CpCourseGeneratorSettings.isAutoHeadlandCount(spec) or spec.numberOfHeadlands:getValue() > 0
 end
 
 function CpCourseGeneratorSettings:isNarrowFieldEnabled()
-    -- FieldworkCourseTwoSided does not work with multitools.
-    return CpCourseGeneratorSettings.hasHeadlandsSelected(self) and
-            not CpCourseGeneratorSettings.hasMoreThenOneVehicle(self)
+    local spec = CpCourseGeneratorSettings.getSpec(self)
+    -- Keep the way back to ordinary fields visible even if the stored manual count is 0.
+    return spec.multiTools:getValue() == 1 and
+            (spec.narrowField:getValue() or CpCourseGeneratorSettings.hasHeadlandsSelected(self))
 end
 
 function CpCourseGeneratorSettings:canStartOnRows()
     local spec = CpCourseGeneratorSettings.getSpec(self)  
     -- start on rows does not work for narrow field patterns
-    return spec.numberOfHeadlands:getValue() > 0 and not spec.narrowField:getValue()
+    return CpCourseGeneratorSettings.hasHeadlandsSelected(self) and not spec.narrowField:getValue()
 end
 
 --- Only show the work width, if the bale finder can't be started.

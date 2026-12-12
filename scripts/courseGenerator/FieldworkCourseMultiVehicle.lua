@@ -61,7 +61,17 @@ function FieldworkCourseMultiVehicle:init(context)
     self.headlandCache = CourseGenerator.CacheMap()
 
     self.logger:debug('### Generating headlands around the field perimeter ###')
-    self:generateHeadlands()
+    if self:generateHeadlands() == false then
+        self.generationFailed = true
+        return
+    end
+    -- Keep only complete groups when the field cannot fit every requested
+    -- pass. Otherwise one lane can refer to an absent inner headland.
+    local remainder = self.nHeadlands % context.nVehicles
+    if remainder > 0 then
+        self:_removeHeadland(self.nHeadlands - remainder + 1)
+        context:setHeadlands(self.nHeadlands)
+    end
     self:_setupHeadlandsForVehicles()
 
     self.logger:debug('### Setting up islands ###')
@@ -80,6 +90,10 @@ function FieldworkCourseMultiVehicle:init(context)
             self.headlandPaths[v] = CourseGenerator.HeadlandConnector.connectHeadlandsFromOutside(self.headlandsForVehicle[v],
             -- TODO is this really the headland working width? Not the combined width?
                     self.context.startLocation, self:_getHeadlandWorkingWidth(), self.context.turningRadius)
+            if not self.headlandPaths[v] then
+                self.generationFailed = true
+                return
+            end
             self:routeHeadlandsAroundSmallIslands(self.headlandPaths[v])
         end
         self.logger:debug('### Generating up/down rows ###')
@@ -94,6 +108,10 @@ function FieldworkCourseMultiVehicle:init(context)
             self.headlandPaths[v] = CourseGenerator.HeadlandConnector.connectHeadlandsFromInside(self.headlandsForVehicle[v],
             -- TODO is this really the headland working width? Not the combined width?
                     endOfLastRow, self:_getHeadlandWorkingWidth(), self.context.turningRadius)
+            if not self.headlandPaths[v] then
+                self.generationFailed = true
+                return
+            end
             self:routeHeadlandsAroundSmallIslands(self.headlandPaths[v])
         end
     end

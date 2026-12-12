@@ -973,13 +973,37 @@
 			<Text language="de"><![CDATA[Arbeitsbreite. Wert: 0 - 55]]></Text>
 			<Text language="en"><![CDATA[Working width. Value: 0 - 55]]></Text>
 		</Translation>
+		<Translation name="CP_vehicle_courseGeneratorSetting_autoHeadlandCount_title">
+			<Text language="de"><![CDATA[Vorgewende berechnen]]></Text>
+			<Text language="en"><![CDATA[Headland count mode]]></Text>
+		</Translation>
+		<Translation name="CP_vehicle_courseGeneratorSetting_autoHeadlandCount_tooltip">
+			<Text language="de"><![CDATA[Die Automatik schätzt die Anzahl der Bahnen anhand von Gespann und Wendebedarf. Nach der Kursberechnung zeigt der Feldwert die tatsächliche Anzahl. Manuell gilt der gespeicherte Wert.]]></Text>
+			<Text language="en"><![CDATA[Auto estimates passes from equipment size and turning space. After generation, the field count shows how many passes the course uses. Manual restores your saved count.]]></Text>
+		</Translation>
+		<Translation name="CP_vehicle_courseGeneratorSetting_autoHeadlandCount_manual">
+			<Text language="de"><![CDATA[Manuell]]></Text>
+			<Text language="en"><![CDATA[Manual]]></Text>
+		</Translation>
+		<Translation name="CP_vehicle_courseGeneratorSetting_autoHeadlandCount_automatic">
+			<Text language="de"><![CDATA[Automatisch]]></Text>
+			<Text language="en"><![CDATA[Auto]]></Text>
+		</Translation>
+		<Translation name="CP_vehicle_courseGeneratorSetting_autoHeadlandCount_estimate">
+			<Text language="de"><![CDATA[Auto (geschätzt %d)]]></Text>
+			<Text language="en"><![CDATA[Auto (est. %d)]]></Text>
+		</Translation>
+		<Translation name="CP_vehicle_courseGeneratorSetting_autoHeadlandCount_validated">
+			<Text language="de"><![CDATA[Auto (Schätzung %d / Feld %d)]]></Text>
+			<Text language="en"><![CDATA[Auto (est. %d / field %d)]]></Text>
+		</Translation>
 		<Translation name="CP_vehicle_courseGeneratorSetting_numberOfHeadlands_title">
 			<Text language="de"><![CDATA[Anzahl Vorgewende]]></Text>
 			<Text language="en"><![CDATA[Number of headlands]]></Text>
 		</Translation>
 		<Translation name="CP_vehicle_courseGeneratorSetting_numberOfHeadlands_tooltip">
-			<Text language="de"><![CDATA[Anzahl der Vorgewende. Wert: 0 - 40]]></Text>
-			<Text language="en"><![CDATA[Number of headlands. Value: 0 - 40]]></Text>
+			<Text language="de"><![CDATA[0 bis 40 Bahnen einstellen. 0 erzeugt kein Vorgewende. Für mehrere Fahrzeuge und schmale Felder gilt die manuelle Anzahl.]]></Text>
+			<Text language="en"><![CDATA[Set 0–40 passes. Choose 0 to skip headlands. Multi-vehicle and narrow field layouts use the manual count.]]></Text>
 		</Translation>
 		<Translation name="CP_vehicle_courseGeneratorSetting_headlandOverlapPercent_title">
 			<Text language="de"><![CDATA[Vorgewende-Überlappung]]></Text>
@@ -1109,21 +1133,41 @@
 			<Text language="de"><![CDATA[Reduziert die Arbeitsbreite um eine gleichmäßige Verteilung über alle Bahnen zu erreichen.]]></Text>
 			<Text language="en"><![CDATA[Reduces the working width to achieve an even distribution across all lanes.]]></Text>
 		</Translation>
+		<Translation name="CP_vehicle_courseGeneratorSetting_headlandCornerMode_title">
+			<Text language="de"><![CDATA[Ecken im Vorgewende]]></Text>
+			<Text language="en"><![CDATA[Headland corner mode]]></Text>
+		</Translation>
+		<Translation name="CP_vehicle_courseGeneratorSetting_headlandCornerMode_tooltip">
+			<Text language="de"><![CDATA[Die Automatik prüft jede Ecke jeder Bahn auf mögliche Lücken. Manuell gelten die gespeicherten Einstellungen. Bei scharfen Ecken wendet das Gespann mit Rückwärtsfahrt und richtet sich aus, wenn Gerät und Platz es erlauben.]]></Text>
+			<Text language="en"><![CDATA[Auto checks each corner on every pass for gaps. Manual restores your choices. Choose Prefer sharp corners to back up and align where the equipment and space allow.]]></Text>
+		</Translation>
+		<Translation name="CP_vehicle_courseGeneratorSetting_headlandCornerMode_automatic">
+			<Text language="de"><![CDATA[Automatisch (empfohlen)]]></Text>
+			<Text language="en"><![CDATA[Auto (recommended)]]></Text>
+		</Translation>
+		<Translation name="CP_vehicle_courseGeneratorSetting_headlandCornerMode_manual">
+			<Text language="de"><![CDATA[Manuell]]></Text>
+			<Text language="en"><![CDATA[Manual]]></Text>
+		</Translation>
+		<Translation name="CP_vehicle_courseGeneratorSetting_headlandCornerMode_preferSharp">
+			<Text language="de"><![CDATA[Scharfe Ecken bevorzugen]]></Text>
+			<Text language="en"><![CDATA[Prefer sharp corners]]></Text>
+		</Translation>
 		<Translation name="CP_vehicle_courseGeneratorSetting_sharpenCorners_title">
-			<Text language="de"><![CDATA[Vorgewende-Ecken]]></Text>
+			<Text language="de"><![CDATA[Ecken zuspitzen]]></Text>
 			<Text language="en"><![CDATA[Sharpen headland corners]]></Text>
 		</Translation>
 		<Translation name="CP_vehicle_courseGeneratorSetting_sharpenCorners_tooltip">
-			<Text language="de"><![CDATA[Wenn aktiv, werden die Ecken des Feldes als scharfe Ecken generiert.]]></Text>
-			<Text language="en"><![CDATA[Plan turns for bends tighter than the selected radius. Long towed tools that can reverse may also keep sharp corners on rounded headlands to avoid missing strips.]]></Text>
+			<Text language="de"><![CDATA[Plant bei engen Kurven auf Bahnen ohne abgerundete Ecken eigene Wendemanöver. Bei ausgeschalteter Option folgt das Gespann der ursprünglichen Kontur.]]></Text>
+			<Text language="en"><![CDATA[On passes without rounded corners, plan separate turns at tight bends. Disable to follow the original contour.]]></Text>
 		</Translation>
 		<Translation name="CP_vehicle_courseGeneratorSetting_headlandsWithRoundCorners_title">
-			<Text language="de"><![CDATA[Anzahl runde Ecken]]></Text>
+			<Text language="de"><![CDATA[Bahnen mit runden Ecken]]></Text>
 			<Text language="en"><![CDATA[Headlands with round corners]]></Text>
 		</Translation>
 		<Translation name="CP_vehicle_courseGeneratorSetting_headlandsWithRoundCorners_tooltip">
-			<Text language="de"><![CDATA[Anzahl der Vorgewende mit runden Ecken, beginnend mit dem ersten Vorgewende.]]></Text>
-			<Text language="en"><![CDATA[Number of headlands with round corners, starting with the outermost headland.]]></Text>
+			<Text language="de"><![CDATA[So viele Bahnen werden von außen nach innen abgerundet. Nur für die übrigen Bahnen gilt die Einstellung zum Zuspitzen der Ecken. Bei 0 gilt sie für alle Bahnen.]]></Text>
+			<Text language="en"><![CDATA[Round this many passes from the outside in. Sharpening applies only to the remaining passes. Set to 0 to let the sharpening setting control every pass.]]></Text>
 		</Translation>
 		<Translation name="CP_vehicle_courseGeneratorSetting_autoTurningRadius_title">
 			<Text language="de"><![CDATA[Wenderadius berechnen]]></Text>

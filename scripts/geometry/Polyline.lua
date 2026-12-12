@@ -466,8 +466,9 @@ end
 ---@param makeCorners boolean if true, make corners for turn maneuvers instead of rounding them.
 ---@param maxCrossTrackError number|nil maximum cross track error allowed before we start adjusting corners,
 ---defaults to CourseGenerator.cMaxCrossTrackError
----@param keepCorner? fun(entry: CourseGenerator.Slider, exit: CourseGenerator.Slider): boolean optionally preserve individual turns instead of rounding them
-function Polyline:ensureMinimumRadius(r, makeCorners, maxCrossTrackError, keepCorner)
+---@param planBend? fun(entry: CourseGenerator.Slider, exit: CourseGenerator.Slider, distance: number): Vertex[]|nil optional field headland planner
+---@return boolean false when an adaptive headland has no safe local solution
+function Polyline:ensureMinimumRadius(r, makeCorners, maxCrossTrackError, planBend)
 
     ---@param entry CourseGenerator.Slider
     ---@param exit CourseGenerator.Slider
@@ -487,7 +488,9 @@ function Polyline:ensureMinimumRadius(r, makeCorners, maxCrossTrackError, keepCo
     end
 
     local function overlapsTurn(entry, exit)
-        for ix = entry.ix + 1, exit.ix do
+        -- Protect the straight approach and departure adjacent to each marker.
+        -- Slider indices are unwrapped, even for a bend spanning index 1.
+        for ix = entry.ix, exit.ix + 1 do
             if self:at(ix).isCorner then
                 return true
             end
@@ -496,16 +499,27 @@ function Polyline:ensureMinimumRadius(r, makeCorners, maxCrossTrackError, keepCo
     end
 
     local wrappedAround = false
-    local hasSharpCorners = makeCorners
+    local iterationsLeft = 2 * #self
     local currentIx
     local nextIx = 1
     repeat
+        if planBend then
+            -- A replacement can move nextIx backwards or insert extra vertices.
+            -- Do not keep revisiting the same area on a degenerate polygon.
+            iterationsLeft = iterationsLeft - 1
+            if iterationsLeft < 0 then return false end
+        end
         local debugId = CourseGenerator.getDebugId()
         currentIx = nextIx
         nextIx = currentIx + 1
         local xte = self:at(currentIx):getXte(r)
         local radius = self:at(currentIx):getRadius()
-        if xte > (maxCrossTrackError or CourseGenerator.cMaxCrossTrackError) then
+        -- A tight bend sampled with many short edges may have low error at
+        -- every vertex. Vertex:getRadius measures tangent distance / tan(a/2),
+        -- roughly twice the circular radius for evenly spaced short chords.
+        local tightBend = planBend and radius < 1.8 * r and xte > 0.02
+        if (tightBend or xte > (maxCrossTrackError or CourseGenerator.cMaxCrossTrackError)) and
+                not (planBend and self:at(currentIx).isCorner) then
             self.logger:debug('ensureMinimumRadius (%s): found a corner at %d with r: %.1f, r: %.1f, xte: %.1f',
                     debugId, currentIx, radius, r, xte)
             -- looks like we can't make this turn without deviating too much from the course,
@@ -513,9 +527,16 @@ function Polyline:ensureMinimumRadius(r, makeCorners, maxCrossTrackError, keepCo
             local exit = CourseGenerator.Slider(self, currentIx, 0)
             local rMin
             local coversPolygon
+            local adjustedCornerVertices
+            local attempts, tryAt = 0, 0
             -- we can move back a lot when rounding corners, but otherwise, limit that as we may end up
             -- being outside of the field with the corner...
             local step, totalMoved, maxDistanceToMove = 0.2, 0, r * (makeCorners and 2 or 10)
+            if planBend then
+                -- A single bend must not consume half a narrow headland. Four
+                -- radii on either side suffice for a 150 degree change.
+                maxDistanceToMove = math.min(4 * r, self:getLength() / 4)
+            end
             repeat
                 -- from the corner, start widening the gap until we can fit an
                 -- arc with r between
@@ -529,19 +550,24 @@ function Polyline:ensureMinimumRadius(r, makeCorners, maxCrossTrackError, keepCo
                 rMin = entry:getRadiusTo(exit)
                 -- use a limit a bit over r, to make sure the Dubins generated won't end
                 -- up as a loop because it can't fit between entry and exit
-            until rMin >= 1.01 * r or totalMoved > maxDistanceToMove
-            -- entry and exit are now far enough, so use the Dubins solver to effortlessly create a nice
-            -- arc between the two, or, to make it a sharp corner, find the intersection of entry and exit
-            local adjustedCornerVertices
-            -- Evaluate the complete bend, not just the angle between two short sampled edges.
-            -- Use the same limit on tangent extension as for explicitly requested sharp turns.
-            if coversPolygon then
+                if rMin >= 1.01 * r and totalMoved >= tryAt then
+                    if not planBend or overlapsTurn(entry, exit) then break end
+                    adjustedCornerVertices = planBend(entry, exit, totalMoved)
+                    attempts = attempts + 1
+                    if adjustedCornerVertices or attempts >= 3 then break end
+                    tryAt = totalMoved + math.max(1, r / 4)
+                end
+            until totalMoved > maxDistanceToMove
+            if planBend then
+                -- Keep small residual deviations on nearly smooth curves. A
+                -- significant unresolved kink must not silently become a loop.
+                if not adjustedCornerVertices and xte > CourseGenerator.cMinEdgeLength then
+                    self.logger:debug('No feasible bend at %d, radius %.1f, displacement %.1f', currentIx, r, xte)
+                    return false
+                end
+            elseif coversPolygon then
                 self.logger:debug('ensureMinimumRadius (%s): insufficient space for radius %.1f', debugId, r)
-            elseif keepCorner and hasSharpCorners and overlapsTurn(entry, exit) then
-                -- A neighbouring arc must not erase an already selected turn, even across index 1.
-                self.logger:debug('ensureMinimumRadius (%s): preserving adjacent turn', debugId)
-            elseif makeCorners or (keepCorner and totalMoved < 2 * r and keepCorner(entry, exit)) then
-                hasSharpCorners = true
+            elseif makeCorners then
                 if totalMoved < maxDistanceToMove then
                     adjustedCornerVertices = makeCorner(entry, exit)
                 else
@@ -566,7 +592,10 @@ function Polyline:ensureMinimumRadius(r, makeCorners, maxCrossTrackError, keepCo
                 nextIx, wrappedAround = self:replace(entry.ix, exit.ix + 1, adjustedCornerVertices)
                 self.logger:debug('ensureMinimumRadius (%s): replaced corner vertices between %d to %d with %d waypoint(s), continue at %d (of %d), wrapped around %s',
                         debugId, entry.ix, exit.ix, #adjustedCornerVertices, nextIx, #self, wrappedAround)
-                if #self < sizeBeforeReplace then
+                if planBend and (entry.ix < 1 or exit.ix >= sizeBeforeReplace) then
+                    -- The seam moved, including indices on both sides of it.
+                    self:calculateProperties()
+                elseif not planBend and #self < sizeBeforeReplace then
                     self:calculateProperties(entry.ix - (sizeBeforeReplace - #self), nextIx)
                 else
                     self:calculateProperties(entry.ix, nextIx)
@@ -575,13 +604,18 @@ function Polyline:ensureMinimumRadius(r, makeCorners, maxCrossTrackError, keepCo
                 self.logger:debug('ensureMinimumRadius (%s): could not calculate adjusted corner vertices', debugId)
             end
         end
-    until wrappedAround or currentIx >= #self
+    until wrappedAround or (planBend and nextIx > #self) or (not planBend and currentIx >= #self)
 
-    self:ensureMinimumEdgeLength(CourseGenerator.cMinEdgeLength, keepCorner and hasSharpCorners and math.rad(10) or nil)
-    if hasSharpCorners then
+    self:ensureMinimumEdgeLength(CourseGenerator.cMinEdgeLength, planBend and math.rad(10) or nil)
+    if planBend then
+        if #self < 3 then return false end
+        -- Do not bend the straight tangents at turn markers.
+        self:ensureMaximumEdgeLength(CourseGenerator.cMaxEdgeLength, 0)
+    elseif makeCorners then
         self:ensureMaximumEdgeLength(CourseGenerator.cMaxEdgeLength)
     end
     self:calculateProperties()
+    return true
 end
 
 --- Find the first two intersections with another polyline or polygon and replace the section

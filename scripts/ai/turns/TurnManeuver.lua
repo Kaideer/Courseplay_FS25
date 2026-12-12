@@ -478,6 +478,10 @@ function LoopTurnManeuver:init(vehicle, turnContext, vehicleDirectionNode, turni
             0, 0, pullForward, 1, false)
     local path = PathfinderUtil.findAnalyticPath(PathfinderUtil.dubinsSolver,
             vehicleDirectionNode, 0, pullForward + 0.5, turnEndNode, 0, -steeringLength, turningRadius)
+    if not path or #path < 2 then
+        self.course = nil
+        return
+    end
     self.course:append(Course.createFromAnalyticPath(self.vehicle, path, true))
     TurnManeuver.setLowerImplements(self.course, steeringLength, true)
     self:applyTightTurnOffsetToAnalyticPath(self.course)
@@ -655,7 +659,8 @@ function HeadlandCornerTurnManeuver:init(vehicle, turnContext, vehicleDirectionN
     CpUtil.destroyNode(helperNode)
     self:debug("from ( %.2f %.2f ), to ( %.2f %.2f) workWidth: %.1f, dz = %.1f",
             fromPoint.x, fromPoint.z, toPoint.x, toPoint.z, self.workWidth, dz)
-    local fromIx, toIx = self:generateStraightSection(fromPoint, toPoint, dz < 0)
+    local firstReverse = dz < 0
+    local fromIx, toIx = self:generateStraightSection(fromPoint, toPoint, firstReverse)
     -- this is where the arc will begin, and once the tractor reaches it, can switch to forward
     local changeToFwdIx = #self.waypoints + 1
     -- Generate turn circle (Forward)
@@ -672,6 +677,7 @@ function HeadlandCornerTurnManeuver:init(vehicle, turnContext, vehicleDirectionN
 
     fromIx, toIx = self:generateStraightSection(fromPoint, toPoint, false, false, 0, true)
     TurnManeuver.addTurnControl(self.waypoints, fromIx, toIx, TurnManeuver.CHANGE_DIRECTION_WHEN_ALIGNED, true)
+    local pullAhead = toPoint
 
     -- now back up the implement to the edge of the field (or headland)
     fromPoint = corner:getArcEnd()
@@ -681,7 +687,13 @@ function HeadlandCornerTurnManeuver:init(vehicle, turnContext, vehicleDirectionN
         local _, _, projectedZ = localToLocal(turnContext.workStartNode, corner:getCornerEndNode(), 0, 0, 0)
         startZ = projectedZ
     end
-    toPoint = corner:getPointAtDistanceFromCornerEnd(startZ - turnContext.frontMarkerDistance - self.reverseBuffer - reverseOffset)
+    local finishZ = startZ - turnContext.frontMarkerDistance
+    self.tractorLegs = {
+        firstReverse = firstReverse, arcStart = startDir, firstForward = changeToFwdIx,
+        lastForward = toIx, pullAhead = pullAhead, exitAngle = corner:getEndAngleDeg(),
+        finish = corner:getPointAtDistanceFromCornerEnd(finishZ)
+    }
+    toPoint = corner:getPointAtDistanceFromCornerEnd(finishZ - self.reverseBuffer - reverseOffset)
 
     self:generateStraightSection(fromPoint, toPoint, true, true, self.reverseBuffer)
 
@@ -715,7 +727,7 @@ function AlignmentCourse:init(vehicle, vehicleDirectionNode, turningRadius, cour
     turningRadius = turningRadius * 1.1
     local solution = PathfinderUtil.dubinsSolver:solve(start, goal, turningRadius)
 
-    local alignmentWaypoints = solution:getWaypoints(start, turningRadius)
+    local alignmentWaypoints = solution and solution:getWaypoints(start, turningRadius)
     if not alignmentWaypoints then
         self:debug("Can't find an alignment course, may be too close to target wp?")
         return nil

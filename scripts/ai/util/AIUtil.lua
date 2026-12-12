@@ -335,7 +335,7 @@ function AIUtil.getFirstReversingImplementWithWheels(vehicle, suppressLog)
 							CpUtil.getName(imp.object))
 				end
 				-- If the implement is not a wheeled workTool, then check if that implement have an attached wheeled workTool and return that.
-				local nextAttachedImplement = AIUtil.getFirstReversingImplementWithWheels(imp.object)
+                local nextAttachedImplement = AIUtil.getFirstReversingImplementWithWheels(imp.object, suppressLog)
 				if nextAttachedImplement then
 					return nextAttachedImplement
 				elseif not suppressLog then
@@ -740,8 +740,12 @@ end
 
 --- Can we reverse with whatever is attached to the vehicle?
 function AIUtil.canReverse(vehicle)
-	if AIVehicleUtil.getAttachedImplementsBlockTurnBackward(vehicle) then
+	if AIVehicleUtil.getAttachedImplementsBlockTurnBackward and AIVehicleUtil.getAttachedImplementsBlockTurnBackward(vehicle) then
 		-- Giants says no reverse
+		return false
+	elseif not AIVehicleUtil.getAttachedImplementsBlockTurnBackward and
+			(not AIVehicleUtil.getAttachedImplementsAllowTurnBackward or
+			not AIVehicleUtil.getAttachedImplementsAllowTurnBackward(vehicle)) then
 		return false
 	elseif g_vehicleConfigurations:getRecursively(vehicle, 'noReverse') then
 		-- our configuration disabled reverse
@@ -761,17 +765,42 @@ function AIUtil.canBackStraight(vehicle, implement)
 		return false
 	end
 	implement = implement or AIUtil.getFirstReversingImplementWithWheels(vehicle, true)
-	if not implement or not implement.steeringAxleNode or implement:getAttacherVehicle() ~= vehicle then
+	if not implement or not implement.steeringAxleNode or not implement.getAttacherVehicle or
+			implement:getAttacherVehicle() ~= vehicle then
 		return false
 	end
 	if AIUtil.getFirstReversingImplementWithWheels(implement, true) then
 		return false
 	end
-	local node = AIVehicleUtil.getAIToolReverserDirectionNode(vehicle) or vehicle:getAIToolReverserDirectionNode()
-	if node and node ~= 0 and ImplementUtil.isPartOfNode(node, implement.rootNode) then
+	local node = (AIVehicleUtil.getAIToolReverserDirectionNode and AIVehicleUtil.getAIToolReverserDirectionNode(vehicle)) or
+			(vehicle.getAIToolReverserDirectionNode and vehicle:getAIToolReverserDirectionNode())
+	if node and node ~= 0 and entityExists(node) and ImplementUtil.isPartOfNode(node, implement.rootNode) then
 		return true
 	end
 	return AIUtil.canReverse(vehicle)
+end
+
+--- Shared by the planner and driver. A saved course may be used with another
+--- tool, so a corner marker is never permission to reverse by itself.
+function AIUtil.canBackAtHeadland(vehicle)
+	local settings = vehicle:getCpSettings()
+	if not settings or not settings.loopTurnsOnHeadland or not settings.allowReversePathfinding or
+			settings.loopTurnsOnHeadland:getValue() or not settings.allowReversePathfinding:getValue() then
+		return false
+	end
+	local tool = AIUtil.getFirstReversingImplementWithWheels(vehicle, true)
+	if tool then
+		-- Only one trailer is modeled by the reverse driver and collision checks.
+		for _, attachment in ipairs(vehicle:getAttachedImplements()) do
+			if attachment.object ~= tool and AIUtil.isObjectAttachedOnTheBack(vehicle, attachment.object)
+					and ImplementUtil.isWheeledImplement(attachment.object) then
+				return false
+			end
+		end
+		return AIUtil.canBackStraight(vehicle, tool)
+	end
+	return AIUtil.canReverse(vehicle) and AIVehicleUtil.getAttachedImplementsAllowTurnBackward ~= nil
+			and AIVehicleUtil.getAttachedImplementsAllowTurnBackward(vehicle)
 end
 
 --- Checks if a valid Universal autoload trailer is attached.

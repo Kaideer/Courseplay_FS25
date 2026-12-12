@@ -86,52 +86,116 @@ function Headland:getPassNumber()
     return self.passNumber
 end
 
--- Estimate whether the outer edge of a towed tool can still sweep the original
--- corner of the work line. Use the two tangents the arc would actually join.
-local function needsBackingTurn(entry, exit, clockwise, radius, towLength, width, boundary)
-    local change = CpMathUtil.getDeltaAngle(entry:getHeading(), exit:getHeading())
-    local angle = math.abs(change)
-    -- Only convex field corners cut into unworked ground. Hairpins aren't headland
-    -- corners in TurnContext and must not be marked as such here.
-    if (change < 0) ~= clockwise or angle >= math.rad(150) then
-        return false
-    end
-
-    -- On the bisector, a tangent arc misses the apex by r * (sec(angle/2) - 1).
-    -- The axle tracks further inside by r - sqrt(r² - length²) in steady state.
-    -- Bound this by the lateral travel of the tractor for short bends. Don't count
-    -- on full offset compensation as the controller blends it in over several points.
-    local halfCos = math.cos(angle / 2)
-    local arcCut = radius * (1 / halfCos - 1)
-    local offTrack = radius - math.sqrt(math.max(0, radius * radius - towLength * towLength))
-    local cutIn = math.min(offTrack, radius * (1 - math.cos(angle)))
-    -- Conservative reach while the implement still points along the incoming edge.
-    local reach = width / 2 * halfCos
-    if arcCut + cutIn <= reach then
-        return false
-    end
-
-    -- Don't invent a corner outside the field or at the intersection of backwards rays.
-    local s, t = entry:calculateIntersectionParameters(exit)
-    return s ~= nil and s < 0 and t > 0 and boundary:isVectorInside(entry:getBase() + t * entry.slope)
+--- Manual mode and island headlands keep their original radius treatment.
+function Headland:roundCorners(minimumRadius)
+    self.logger:debug('round corners to radius %.1f', minimumRadius)
+    self.polygon:ensureMinimumRadius(minimumRadius, false)
+    self.polygon:calculateProperties()
 end
 
---- Round corners to minimumRadius except where a long towed tool would miss the apex.
-function Headland:roundCorners(minimumRadius, towLength, workingWidth, boundary)
-    self.logger:debug('round corners to radius %.1f', minimumRadius)
-    local keepCorner
-    if towLength then
-        keepCorner = function(entry, exit)
-            local keep = needsBackingTurn(entry, exit, self.clockwise, minimumRadius, towLength, workingWidth, boundary)
-            if keep then
-                self.logger:debug('Keeping corner for backing turn at %d, tow length %.1f m, work width %.1f m',
-                        entry.ix, towLength, workingWidth)
-            end
-            return keep
-        end
+-- Test the whole straight leg, not just the endpoint. A notch in the field can
+-- cut across a maneuver even when both ends of it are inside the boundary.
+local function hasRoomForLeg(field, apex, delta)
+    local leg = CourseGenerator.LineSegment.fromVectors(apex, apex + delta)
+    for _, edge in field:edges() do
+        if leg:intersects(edge) then return false end
     end
-    self.polygon:ensureMinimumRadius(minimumRadius, false, nil, keepCorner)
-    self.polygon:calculateProperties()
+    return true
+end
+
+-- The sliders lie on the two tangents a rounded turn would join. Test the
+-- actual bend between them rather than just the angle at one sampled point.
+local function backingCorner(entry, exit, clockwise, radius, policy, boundary)
+    if not policy.canReverse then return end
+    local change = CpMathUtil.getDeltaAngle(entry:getHeading(), exit:getHeading())
+    local angle = math.abs(change)
+    -- A concave kink, a gentle bend or a hairpin isn't a backing corner.
+    -- TurnContext treats direction changes of 150 degrees or more as row turns.
+    if (change < 0) ~= clockwise or angle < math.rad(30) or angle >= math.rad(150) then return end
+    local s, t = entry:calculateIntersectionParameters(exit)
+    if not s or s >= 0 or t <= 0 then return end
+    local apex = entry:getBase() + t * entry.slope
+
+    -- On the bisector, a tangent arc misses the apex by r * (sec(angle/2) - 1).
+    -- Account for the setback of the actual pass from this theoretical apex.
+    local setback = math.huge
+    for ix = entry.ix + 1, exit.ix do
+        setback = math.min(setback, (entry:vertex(ix) - apex):length())
+    end
+    local towLength, width = policy.towLength, policy.width
+    local halfCos = math.cos(angle / 2)
+    local arcCut = math.max(0, radius * (1 / halfCos - 1) - setback)
+    -- Bound the steady-state axle cut-in by the tractor's lateral travel.
+    local offTrack = radius - math.sqrt(math.max(0, radius * radius - towLength * towLength))
+    local cutIn = math.min(offTrack, radius * (1 - math.cos(angle)))
+    local reach = width / 2 * halfCos
+    if not policy.preferSharp and arcCut + cutIn <= reach then return end
+
+    -- Don't extend an acute tip through a previous pass. Check room along the
+    -- field for the backing leg and for pulling the tool straight after the arc.
+    local field = policy.fieldBoundary or boundary
+    local tangent = math.max(radius, policy.requiredRadius or radius) * math.tan(angle / 2)
+    if not boundary:isVectorInside(apex) or
+            not hasRoomForLeg(field, apex, -(tangent + 2 * towLength + 5) * entry.slope) or
+            not hasRoomForLeg(field, apex, (tangent + 2 * towLength + 3) * exit.slope) then
+        return
+    end
+
+    -- Keep collinear samples on both sides. TurnContext uses the heading
+    -- before the turn start and averages the two outgoing headings.
+    local approach, departure = entry:vertex() - apex, exit:vertex(exit.ix + 1) - apex
+    if math.min(approach:length(), departure:length()) < 2 * CourseGenerator.cMinEdgeLength then return end
+    local vertices = {}
+    local n = math.max(2, math.ceil(approach:length() / CourseGenerator.cMaxEdgeLength))
+    for i = n - 1, 1, -1 do
+        table.insert(vertices, Vertex.fromVector(apex + (i / n) * approach))
+    end
+    local corner = Vertex.fromVector(apex)
+    corner.isCorner = true
+    table.insert(vertices, corner)
+    n = math.max(2, math.ceil(departure:length() / CourseGenerator.cMaxEdgeLength))
+    for i = 1, n - 1 do
+        table.insert(vertices, Vertex.fromVector(apex + (i / n) * departure))
+    end
+    return vertices
+end
+
+--- Plan each corner of a field headland independently. A failed local plan
+--- requests a wider search from the slider, never a forced reverse maneuver.
+---@return boolean true if a usable pass could be built
+function Headland:optimizeCorners(radius, policy, boundary)
+    local polygon = self.polygon
+    if not self:isValid() or not (radius > 0 and radius < math.huge) then return false end
+    for _, v in ipairs(polygon) do
+        v.isCorner = nil
+        v:getAttributes():setHeadlandTurn(nil)
+    end
+    -- A line collapsed by inward offsets cannot support another field pass.
+    if polygon:getShortestEdgeLength() <= 0 or polygon:getLength() < 2 * math.pi * radius then return false end
+
+    local function planBend(entry, exit, distance)
+        local corner = backingCorner(entry, exit, self.clockwise, radius, policy, boundary)
+        if corner then
+            self.logger:debug('Backing turn at %d, tow length %.1f m, work width %.1f m',
+                    entry.ix, policy.towLength, policy.width)
+            return corner
+        end
+        -- A Dubins detour longer than the original bend indicates a loop or
+        -- unsuitable tangents. Widen the gap and try a different pair instead.
+        local arc, length = CourseGenerator.AnalyticHelper.getDubinsSolutionAsVertices(
+                entry:getBaseAsState3D(), exit:getBaseAsState3D(), radius)
+        if #arc < 2 or length > 2 * distance + CourseGenerator.cMinEdgeLength then return end
+        -- A slider can finish exactly on the retained endpoint. Avoid duplicate
+        -- vertices before the next bend reads their headings and edge lengths.
+        if (arc[1] - entry:vertex()):length() < CourseGenerator.cMinEdgeLength then table.remove(arc, 1) end
+        if (arc[#arc] - exit:vertex(exit.ix + 1)):length() < CourseGenerator.cMinEdgeLength then table.remove(arc) end
+        if #arc == 0 then return end
+        if not boundary:isVectorInside(arc[math.ceil(#arc / 2)]) then return end
+        return arc
+    end
+    local threshold = policy.preferSharp and math.min(CourseGenerator.cMaxCrossTrackError, 0.034 * radius) or nil
+    return polygon:ensureMinimumRadius(radius, false, threshold, planBend) and
+            polygon:getShortestEdgeLength() > 0 and polygon:isClockwise() == self.clockwise
 end
 
 --- Make sure all corners are rounded to have at least minimumRadius radius.
@@ -201,6 +265,7 @@ function Headland:connectTo(other, ix, workingWidth, turningRadius, headlandFirs
     local transition = self:_continueUntilStraightSection(ix, transitionLength)
     -- index on the other polygon closest to the location where the transition will start
     local otherClosest = other:getPolygon():findClosestVertexToPoint(self.polygon:at(ix + #transition), ignoreIslandBypass)
+    if not otherClosest then return nil end
     -- index on the other polygon where the transition will approximately end
     local transitionEndIx = other:getPolygon():moveForward(otherClosest.ix, transitionLength, ignoreIslandBypass)
     if transitionEndIx then
@@ -219,7 +284,7 @@ function Headland:connectTo(other, ix, workingWidth, turningRadius, headlandFirs
             CourseGenerator.addDebugPolyline(Polyline(connector))
             -- maximum length without loops
             local maxPlausiblePathLength = workingWidth + 4 * radius
-            if length < maxPlausiblePathLength or i == tries then
+            if #connector >= 2 and length < maxPlausiblePathLength then
                 -- the whole transition is the straight section on the current headland and the actual connector between
                 -- the current and the next
                 transition:appendMany(connector)
@@ -238,7 +303,7 @@ function Headland:connectTo(other, ix, workingWidth, turningRadius, headlandFirs
                 radius = 0.8 * radius
                 self.logger:debug('Transition radius %.1f > turning radius %.1f, reducing transition radius.', radius, turningRadius)
             else
-                transitionEndIx = transitionEndIx + 1
+                transitionEndIx = transitionEndIx % #other.polygon + 1
                 self.logger:debug('Can\'t generate a proper transition, try a little further.')
             end
         end
@@ -264,7 +329,7 @@ function Headland:_continueUntilStraightSection(ix, straightSectionLength, searc
     local count = 0
     local waypoints = Polyline()
     searchRange = searchRange or 100
-    while dTotal < searchRange do
+    while dTotal < searchRange and count < #self.polygon do
         dTotal = dTotal + self.polygon:at(ix):getExitEdge():getLength()
         local r = self.polygon:getSmallestRadiusWithinDistance(ix, straightSectionLength, 0)
         if r > self:_getHeadlandChangeMinRadius() then

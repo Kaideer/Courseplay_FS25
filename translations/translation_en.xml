@@ -296,8 +296,14 @@
     <text name="CP_vehicle_courseGeneratorSetting_subTitle_island" text="Settings island"/>
     <text name="CP_vehicle_courseGeneratorSetting_workWidth_title" text="Work width"/>
     <text name="CP_vehicle_courseGeneratorSetting_workWidth_tooltip" text="Working width. Value: 0 - 55"/>
+    <text name="CP_vehicle_courseGeneratorSetting_autoHeadlandCount_title" text="Headland count mode"/>
+    <text name="CP_vehicle_courseGeneratorSetting_autoHeadlandCount_tooltip" text="Auto estimates passes from equipment size and turning space. After generation, the field count shows how many passes the course uses. Manual restores your saved count."/>
+    <text name="CP_vehicle_courseGeneratorSetting_autoHeadlandCount_manual" text="Manual"/>
+    <text name="CP_vehicle_courseGeneratorSetting_autoHeadlandCount_automatic" text="Auto"/>
+    <text name="CP_vehicle_courseGeneratorSetting_autoHeadlandCount_estimate" text="Auto (est. %d)"/>
+    <text name="CP_vehicle_courseGeneratorSetting_autoHeadlandCount_validated" text="Auto (est. %d / field %d)"/>
     <text name="CP_vehicle_courseGeneratorSetting_numberOfHeadlands_title" text="Number of headlands"/>
-    <text name="CP_vehicle_courseGeneratorSetting_numberOfHeadlands_tooltip" text="Number of headlands. Value: 0 - 40"/>
+    <text name="CP_vehicle_courseGeneratorSetting_numberOfHeadlands_tooltip" text="Set 0–40 passes. Choose 0 to skip headlands. Multi-vehicle and narrow field layouts use the manual count."/>
     <text name="CP_vehicle_courseGeneratorSetting_headlandOverlapPercent_title" text="Headland overlap"/>
     <text name="CP_vehicle_courseGeneratorSetting_headlandOverlapPercent_tooltip" text="Overlap headland tracks as percent of working width. Value: 0 - 25"/>
     <text name="CP_vehicle_courseGeneratorSetting_fieldMargin_title" text="Field margin"/>
@@ -330,10 +336,15 @@
     <text name="CP_vehicle_courseGeneratorSetting_spiralFromInside_tooltip" text="Starts the spiral from inside."/>
     <text name="CP_vehicle_courseGeneratorSetting_evenRowWidth_title" text="Even row width"/>
     <text name="CP_vehicle_courseGeneratorSetting_evenRowWidth_tooltip" text="Reduces the working width to achieve an even distribution across all lanes."/>
+    <text name="CP_vehicle_courseGeneratorSetting_headlandCornerMode_title" text="Headland corner mode"/>
+    <text name="CP_vehicle_courseGeneratorSetting_headlandCornerMode_tooltip" text="Auto checks each corner on every pass for gaps. Manual restores your choices. Choose Prefer sharp corners to back up and align where the equipment and space allow."/>
+    <text name="CP_vehicle_courseGeneratorSetting_headlandCornerMode_automatic" text="Auto (recommended)"/>
+    <text name="CP_vehicle_courseGeneratorSetting_headlandCornerMode_manual" text="Manual"/>
+    <text name="CP_vehicle_courseGeneratorSetting_headlandCornerMode_preferSharp" text="Prefer sharp corners"/>
     <text name="CP_vehicle_courseGeneratorSetting_sharpenCorners_title" text="Sharpen headland corners"/>
-    <text name="CP_vehicle_courseGeneratorSetting_sharpenCorners_tooltip" text="Plan turns for bends tighter than the selected radius. Long towed tools that can reverse may also keep sharp corners on rounded headlands to avoid missing strips."/>
+    <text name="CP_vehicle_courseGeneratorSetting_sharpenCorners_tooltip" text="On passes without rounded corners, plan separate turns at tight bends. Disable to follow the original contour."/>
     <text name="CP_vehicle_courseGeneratorSetting_headlandsWithRoundCorners_title" text="Headlands with round corners"/>
-    <text name="CP_vehicle_courseGeneratorSetting_headlandsWithRoundCorners_tooltip" text="Number of headlands with round corners, starting with the outermost headland."/>
+    <text name="CP_vehicle_courseGeneratorSetting_headlandsWithRoundCorners_tooltip" text="Round this many passes from the outside in. Sharpening applies only to the remaining passes. Set to 0 to let the sharpening setting control every pass."/>
     <text name="CP_vehicle_courseGeneratorSetting_autoTurningRadius_title" text="Turning radius mode"/>
     <text name="CP_vehicle_courseGeneratorSetting_autoTurningRadius_tooltip" text="Automatic uses the largest radius required by the vehicle and all attached tools. Both rounding and sharpening use this radius. Switching to automatic preserves your manual value."/>
     <text name="CP_vehicle_courseGeneratorSetting_autoTurningRadius_manual" text="Manual"/>
