@@ -135,7 +135,8 @@ function CpUtil.internalPrint(tag, ...)
 			local updateLoopIndex = g_updateLoopIndex and g_updateLoopIndex or 0
 			local timestamp = getDate( ":%S")
 			local infoString = string.format('%s [%s lp%d]', timestamp, tag or "---", updateLoopIndex)
-			print(string.format('%s %s', infoString, string.format(...)))
+			local body = select('#', ...) > 1 and string.format(...) or tostring((...))
+			print(string.format('%s %s', infoString, body))
 		end, ...)
 end
 

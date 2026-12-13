@@ -39,10 +39,11 @@
     <text name="CP_fieldWorkJobParameters_parkPosition_title" text="田地位置:"/>
     <text name="CP_fieldWorkJobParameters_subTitle_startAt" text="選擇起始點:"/>
     <text name="CP_fieldWorkJobParameters_startAt_title" text="選擇起始點:"/>
-    <text name="CP_fieldWorkJobParameters_startAt_tooltip" text="該任務的起始點"/>
+    <text name="CP_fieldWorkJobParameters_startAt_tooltip" text="選擇作業起點。讀取存檔後選擇「智慧續作」並啟動，系統會依原任務範圍複查田況，只繼續未完成的作業並補漏。無須重新產生路線。"/>
     <text name="CP_fieldWorkJobParameters_startAt_nearest" text="最近的點"/>
     <text name="CP_fieldWorkJobParameters_startAt_first" text="第一個點"/>
-    <text name="CP_fieldWorkJobParameters_startAt_last" text="最後的點"/>
+    <text name="CP_fieldWorkJobParameters_startAt_last" text="上次作業位置"/>
+    <text name="CP_fieldWorkJobParameters_startAt_smartResume" text="智慧續作"/>
     <text name="CP_fieldWorkJobParameters_startAt_bunkerSilo" text="青貯筒倉模式"/>
     <text name="CP_fieldWorkJobParameters_startAt_siloLoader" text="筒倉裝載模式"/>
     <text name="CP_fieldWorkJobParameters_startAt_unload" text="開始卸貨 聯合收割機/草糧收割機"/>
@@ -119,6 +120,87 @@
     <text name="CP_ai_messageError" text="AI 幫手 %s 意外停止工作 - 離開了路線！"/>
     <text name="CP_ai_messageErrorWrongBaleWrapType" text="AI 幫手 %s 已意外停止工作 - 未找到選定類型的草垛！"/>
     <text name="CP_ai_messageErrorNoPathFound" text="AI 幫手 %s 已意外停止工作 - 沒有找到路徑!"/>
+    <text name="CP_ai_messageWorkIncomplete" text="AI 幫手 %s 已停止，仍有無法確認覆蓋的地段，請檢查田邊。"/>
+    <text name="CP_coverage_show" text="顯示覆蓋預覽"/>
+    <text name="CP_coverage_hide" text="隱藏覆蓋預覽"/>
+    <text name="CP_coverage_legend" text="作業預覽 · 網格數"/>
+    <text name="CP_coverage_drawing" text="正在繪製覆蓋預覽…"/>
+    <text name="CP_coverage_covered" text="預計覆蓋"/>
+    <text name="CP_coverage_overlap" text="預計重複"/>
+    <text name="CP_coverage_missed" text="預計漏作"/>
+    <text name="CP_coverage_blocked" text="障礙或無法作業"/>
+    <text name="CP_coverage_unknown" text="實際田況未確認"/>
+    <text name="CP_coverage_reason_crop" text="作物保護"/>
+    <text name="CP_coverage_reason_permission" text="無權在此作業"/>
+    <text name="CP_coverage_reason_obstacle" text="作業範圍內有障礙物"/>
+    <text name="CP_coverage_noDemand" text="目前範圍內無需這項作業"/>
+    <text name="CP_coverage_cropProtected" text="目前作業會影響受保護的作物，請檢查作物階段和農具。"/>
+    <text name="CP_fieldwork_unverified" text="無法核實農具狀態、地塊權限或通行空間，已停止作業。請檢查機具和田況。"/>
+    <text name="CP_fieldwork_noAccess" text="目前農場無權在此進行這項作業，已停工。請檢查地塊權限和合約。"/>
+    <text name="CP_coverage_reason_budget" text="已達補作業規劃上限"/>
+    <text name="CP_coverage_reason_blocked" text="安全條件或作業權限受限"/>
+    <text name="CP_coverage_reason_unsupported" text="目前機具不支援安全補作業"/>
+    <text name="CP_coverage_reason_unknown" text="缺少可靠的田況或機具資料"/>
+    <text name="CP_coverage_reason_restricted" text="局部任務僅限原作業範圍"/>
+    <text name="CP_coverage_unreachable" text="無安全補作業路線"/>
+    <text name="CP_coverage_course" text="主路線與補作業路線"/>
+    <text name="CP_coverage_review" text="仍有區域待複核，開工後核實田況"/>
+    <text name="CP_coverage_estimate" text="僅為預測，實際結果以田況為準"/>
+    <text name="CP_coverage_overview" text="概覽 · 放大檢視細節"/>
+    <text name="CP_coverage_missing" text="目前路線沒有有效的覆蓋預覽，請依目前機具和設定重新產生路線。"/>
+    <text name="CP_coverage_partial" text="預覽中仍有遺漏或無法確認的區域。開工後將依實際田況複核，無法安全補作業時會保留提示。"/>
+    <text name="CP_coverage_progress" text="正在檢查預計覆蓋範圍 %d%%，按返回鍵可取消。"/>
+    <text name="CP_coverage_cancelled" text="已取消覆蓋檢查。"/>
+    <text name="CP_coverage_timeout" text="路線產生逾時，已取消檢查。請檢查田塊範圍和農具設定。"/>
+    <text name="CP_coverage_incomplete" text="原作業範圍內仍有區域待複核，無法安全補作業。請檢查田地和機具。"/>
+    <text name="CP_coverage_folded" text="農具已折疊，覆蓋範圍需在展開後複核。"/>
+    <text name="CP_coverage_reference" text="農具已折疊，目前預覽參考上次展開時的量測。"/>
+    <text name="CP_coverage_refresh" text="機組狀態已變更，正在重新計算預計覆蓋。"/>
+    <text name="CP_coverage_reason_folded" text="展開農具後複核覆蓋"/>
+    <text name="CP_coverage_reason_reference" text="參考上次展開時的作業面"/>
+    <text name="CP_route_island" text="預計機組在第 %d 個路徑點附近可能侵入島嶼，請在開工前檢查路線。"/>
+    <text name="CP_route_obstacle" text="第 %d 個路徑點附近的預計通行範圍內有固定障礙物，請在開工前檢查路線。"/>
+    <text name="CP_route_review" text="第 %d 個路徑點附近的轉向空間尚未確認，接近時會複核。"/>
+    <text name="CP_coverage_unavailable" text="無法可靠辨識農具作業面或田塊範圍。覆蓋預覽會標記為未知或暫時無法使用，不能據此確認已完成作業。"/>
+    <text name="CP_coverage_makeup_start" text="正在自動補作業，複核區域編號 %d。"/>
+    <text name="CP_demand_checking" text="正在檢查作業需求，按返回鍵可取消。"/>
+    <text name="CP_demand_progress" text="正在檢查作業需求 %d%%，按返回鍵可取消。"/>
+    <text name="CP_demand_cancelled" text="已取消作業需求檢查。"/>
+    <text name="CP_demand_unsupported" text="目前的農具或作業類型不支援按需判斷。未切換為全田作業。"/>
+    <text name="CP_demand_precision" text="精準農業模式下無法可靠判斷這項作業的需求。未切換為全田作業。"/>
+    <text name="CP_demand_material" text="請檢查目前農具的作業物料和填充類型，再重新掃描。"/>
+    <text name="CP_demand_unknown" text="無法可靠判斷田地的作業需求。未自動擴大作業範圍。"/>
+    <text name="CP_demand_changed" text="田塊、機具或設定已變更，請重新掃描。"/>
+    <text name="CP_demand_blocked" text="目前機組無法安全作業。請檢查地塊權限、作物階段、農具模式和作業空間。"/>
+    <text name="CP_demand_empty" text="目前範圍內未發現需要這項作業的區域。"/>
+    <text name="CP_demand_invalid" text="目前田塊或機組資料無效，無法產生按需路線。"/>
+    <text name="CP_demand_noHistory" text="目前遊戲和存檔中均無符合此田塊和機具的可用記錄。僅補作業不會搜尋其他區域。"/>
+    <text name="CP_resume_missing" text="沒有可用的續作記錄，或原路線已被替換。請檢查目前車輛和路線。"/>
+    <text name="CP_resume_incompatible" text="作業目標、田塊或機具與原任務不符。已停止續作並保留原記錄。"/>
+    <text name="CP_resume_uncertain" text="田況已變化，或部分區域無法可靠複查。已停止續作並保留原記錄，請檢查田地。"/>
+    <text name="CP_resume_empty" text="已複查原任務範圍，沒有待作業區域。"/>
+    <text name="CP_resume_checking" text="正在複查原任務的剩餘作業和漏耕區域。停止 AI 工人可取消。"/>
+    <text name="CP_resume_partial" text="僅續作可安全作業的區域。其餘區域已保留，請檢查田況和機具。"/>
+    <text name="CP_resume_cancelled" text="智慧續作未啟動。請在起始點選擇「智慧續作」，再啟動 AI 工人。"/>
+    <text name="CP_resume_timeout" text="續作複查逾時。已保留原記錄，請檢查田地和機具後重試。"/>
+    <text name="CP_demand_tooLarge" text="作業範圍超出單次掃描上限。請縮小範圍後重試。"/>
+    <text name="CP_demand_incomplete" text="部分區域的作業結果尚未確認，請檢查田地並重新掃描。"/>
+    <text name="CP_demand_multiplayer" text="目前的多人遊戲環境不支援此作業範圍。未切換為全田作業。"/>
+    <text name="CP_demand_special" text="這種特殊路線不支援按需作業或僅補作業。未切換為全田作業。"/>
+    <text name="CP_demand_rescan" text="請依目前田況和機具重新掃描並產生路線。"/>
+    <text name="CP_demand_partial" text="僅載入符合條件的作業段。部分區域暫時無法處理，請檢查田況和機具後重新掃描。"/>
+    <text name="CP_demand_makeupFailed" text="無法為剩餘區域規劃安全的補作業路線。請檢查田地和機具。"/>
+    <text name="CP_demand_invalidCourse" text="目前路線與所選作業範圍不符，請重新產生路線。"/>
+    <text name="CP_demand_conditionsChanged" text="AI 工人 %s 已停止。作業條件已變更，請重新掃描。"/>
+    <text name="CP_demand_remaining" text="AI 工人 %s 已停止。仍有待作業或無法確認的區域，請檢查並重新掃描。"/>
+    <text name="CP_demand_completed" text="AI 工人 %s 已複查，目前範圍內已無待作業區域。"/>
+    <text name="CP_fieldwork_route_clearance_warning" text="第 %d 個路徑點附近的轉向或收尾空間有限，作業時將重新檢查。"/>
+    <text name="CP_fieldwork_unfinished" text="仍有 %d 段作業無法確認覆蓋，請檢查並手動補作業。"/>
+    <text name="CP_fieldwork_makeup_start" text="正在規劃補作業，原路線第 %d 個路徑點附近。"/>
+    <text name="CP_fieldwork_makeup_done" text="已記錄的缺口均已由作業軌跡覆蓋。"/>
+    <text name="CP_fieldwork_finish_blocked" text="第 %d 個路徑點附近收尾受阻，正在抬具並重新規劃。"/>
+    <text name="CP_fieldwork_boundary_unsafe" text="無法確認田邊有足夠的安全進場空間。已停止並保留作業進度，請檢查田邊障礙。"/>
+    <text name="CP_fieldwork_corner_incomplete" text="彎道外緣仍有作業區域待複查。已停止，請檢查該處田況。"/>
     <text name="CP_ai_messageErrorGroundUnloadNotSupported" text="AI 幫手 %s 已意外停止工作 - 無法在田地卸載!"/>
     <text name="CP_ai_messageErrorCutterNotSupported" text="AI worker %s has stopped work unexpectedly - attaching of the header is impossible!"/>
     <text name="CP_ai_messageErrorAutomaticCutterAttachNotActive" text="AI worker %s has stopped work unexpectedly - automatic cutter attach disabled!"/>
@@ -194,16 +276,21 @@
     <text name="CP_vehicle_setting_foldImplementAtEnd_tooltip" text="開啟/關閉 工作結束時工具自動收起。"/>
     <text name="CP_vehicle_setting_returnToStart_title" text="返回起始點"/>
     <text name="CP_vehicle_setting_returnToStart_tooltip" text="完成田地工作後返回起點"/>
-    <text name="CP_vehicle_setting_raiseImplementLate_title" text="升起工具"/>
-    <text name="CP_vehicle_setting_raiseImplementLate_tooltip" text="在轉向開始時提前或晚些升起工具。"/>
+    <text name="CP_vehicle_setting_raiseImplementLate_title" text="升起農具"/>
+    <text name="CP_vehicle_setting_raiseImplementLate_tooltip" text="智慧模式依實際覆蓋和下一段路線決定抬具時機。提前按農具前標記，晚些按後標記。遇到障礙時所有模式都會優先停車避讓。"/>
+    <text name="CP_vehicle_setting_raiseImplementLate_smart" text="智慧"/>
     <text name="CP_vehicle_setting_raiseImplementLate_early" text="提前"/>
     <text name="CP_vehicle_setting_raiseImplementLate_late" text="晚些"/>
-    <text name="CP_vehicle_setting_lowerImplementEarly_title" text="降低的工具"/>
-    <text name="CP_vehicle_setting_lowerImplementEarly_tooltip" text="在轉向結束時提前或晚些降低工具。"/>
+    <text name="CP_vehicle_setting_lowerImplementEarly_title" text="降低農具"/>
+    <text name="CP_vehicle_setting_lowerImplementEarly_tooltip" text="智慧模式優先完整進場，空間不足時僅在能確保作業銜接的範圍內縮短倒車。提前按農具前標記，晚些按後標記。所有模式都要求對齊並保留避障。"/>
+    <text name="CP_vehicle_setting_lowerImplementEarly_smart" text="智慧"/>
     <text name="CP_vehicle_setting_lowerImplementEarly_early" text="提前"/>
     <text name="CP_vehicle_setting_lowerImplementEarly_late" text="晚些"/>
-    <text name="CP_vehicle_setting_turnOnField_title" text="僅在田地範圍內作業"/>
-    <text name="CP_vehicle_setting_turnOnField_tooltip" text="不超出田地範圍，對某些工具無效。"/>
+    <text name="CP_vehicle_setting_turnOnField_title" text="轉彎邊界"/>
+    <text name="CP_vehicle_setting_turnOnField_tooltip" text="智慧邊界優先在田內轉彎。只有確認田外短距離內有安全空間時，才允許機組小幅外擺。嚴格田內和允許田外模式也保留碰撞保護。所有模式均不擴大作業範圍。"/>
+    <text name="CP_vehicle_setting_turnOnField_smart" text="智慧邊界（建議）"/>
+    <text name="CP_vehicle_setting_turnOnField_strict" text="嚴格田內"/>
+    <text name="CP_vehicle_setting_turnOnField_outside" text="允許田外"/>
     <text name="CP_vehicle_setting_restartCourseAtEnd_title" text="Restart course at the end"/>
     <text name="CP_vehicle_setting_restartCourseAtEnd_tooltip" text="Restart the fieldwork course at the 1st waypoint."/>
     <text name="CP_vehicle_setting_avoidFruit_title" text="避開作物"/>
@@ -294,6 +381,11 @@
     <text name="CP_vehicle_courseGeneratorSetting_subTitle_headland" text="田間地頭設置"/>
     <text name="CP_vehicle_courseGeneratorSetting_subTitle_center" text="中心路線設置"/>
     <text name="CP_vehicle_courseGeneratorSetting_subTitle_island" text="Settings island"/>
+    <text name="CP_vehicle_courseGeneratorSetting_workScope_title" text="作業範圍"/>
+    <text name="CP_vehicle_courseGeneratorSetting_workScope_tooltip" text="全田作業沿整條路線作業。智慧按需作業依目前機具與田況篩選。僅補作業複查該車上次任務中可能遺漏的區域，可使用存檔中經核實的記錄。"/>
+    <text name="CP_vehicle_courseGeneratorSetting_workScope_full" text="全田作業"/>
+    <text name="CP_vehicle_courseGeneratorSetting_workScope_demand" text="智慧按需作業"/>
+    <text name="CP_vehicle_courseGeneratorSetting_workScope_makeup" text="僅補作業"/>
     <text name="CP_vehicle_courseGeneratorSetting_workWidth_title" text="工作寬度"/>
     <text name="CP_vehicle_courseGeneratorSetting_workWidth_tooltip" text="調整工作寬度。 數值範圍: 0 - 50"/>
     <text name="CP_vehicle_courseGeneratorSetting_autoHeadlandCount_title" text="地頭圈數計算方式"/>
@@ -486,7 +578,7 @@
     <!---->
     <!--Course editor-->
     <!---->
-    <text name="CP_editor_course_title" text="任務編輯器"/>
+    <text name="CP_editor_course_title" text="任務編輯器 %s"/>
     <text name="CP_editor_custom_field_title" text="Custom field editor : %s"/>
     <text name="CP_editor_change_lane_offset" text="Change selected lane offset(%s)"/>
     <text name="CP_editor_save_changes" text="Should the changes to %s be saved?"/>

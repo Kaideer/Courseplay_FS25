@@ -14,9 +14,9 @@
     <text name="CP_unit_meter" text="米"/>
     <text name="CP_unit_foot" text="英尺"/>
     <text name="CP_copy" text="复制任务： "/>
-    <text name="CP_callManualUnloader" text="Unloader"/>
-    <text name="CP_callManualUnloaderActive" text="ACTIVE"/>
-    <text name="CP_callManualUnloaderInactive" text="OFF"/>
+    <text name="CP_callManualUnloader" text="卸粮车"/>
+    <text name="CP_callManualUnloaderActive" text="开启"/>
+    <text name="CP_callManualUnloaderInactive" text="关闭"/>
     <text name="CP_infoText" text="Courseplay(%s):如需帮助、错误报告或查看更新说明，请访问: https://github.com/Courseplay/Courseplay_FS22."/>
     <text name="CP_error_no_course" text="在开始任务之前创建或加载一个任务"/>
     <text name="CP_error_could_not_generate_course" text="无法创建任务"/>
@@ -39,10 +39,11 @@
     <text name="CP_fieldWorkJobParameters_parkPosition_title" text="停车位置:"/>
     <text name="CP_fieldWorkJobParameters_subTitle_startAt" text="选择起始点:"/>
     <text name="CP_fieldWorkJobParameters_startAt_title" text="选择起始点:"/>
-    <text name="CP_fieldWorkJobParameters_startAt_tooltip" text="该任务的起始点"/>
+    <text name="CP_fieldWorkJobParameters_startAt_tooltip" text="选择作业起点。读档后选择“智能续作”并启动，系统会按原任务范围复核田况，只继续未完成的作业并补漏。无需重新生成路线。"/>
     <text name="CP_fieldWorkJobParameters_startAt_nearest" text="最近的位置"/>
     <text name="CP_fieldWorkJobParameters_startAt_first" text="起始位置"/>
-    <text name="CP_fieldWorkJobParameters_startAt_last" text="终点位置"/>
+    <text name="CP_fieldWorkJobParameters_startAt_last" text="上次作业位置"/>
+    <text name="CP_fieldWorkJobParameters_startAt_smartResume" text="智能续作"/>
     <text name="CP_fieldWorkJobParameters_startAt_bunkerSilo" text="青贮池模式"/>
     <text name="CP_fieldWorkJobParameters_startAt_siloLoader" text="筒仓装载模式"/>
     <text name="CP_fieldWorkJobParameters_startAt_unload" text="开始卸货 联合收割机/青贮饲料收割机"/>
@@ -119,11 +120,92 @@
     <text name="CP_ai_messageError" text="AI 工人 %s 意外停止工作 - 离开了路线！"/>
     <text name="CP_ai_messageErrorWrongBaleWrapType" text="AI 工人 %s 已意外停止工作 - 未找到选定类型的草捆！"/>
     <text name="CP_ai_messageErrorNoPathFound" text="AI 工人 %s 已意外停止工作 - 找不到路径!"/>
+    <text name="CP_ai_messageWorkIncomplete" text="AI 工人 %s 已停止，仍有未能确认覆盖的地段，请检查田边。"/>
+    <text name="CP_coverage_show" text="显示覆盖预览"/>
+    <text name="CP_coverage_hide" text="隐藏覆盖预览"/>
+    <text name="CP_coverage_legend" text="作业预览 · 网格数"/>
+    <text name="CP_coverage_drawing" text="正在绘制覆盖预览…"/>
+    <text name="CP_coverage_covered" text="预计覆盖"/>
+    <text name="CP_coverage_overlap" text="预计重复"/>
+    <text name="CP_coverage_missed" text="预计漏作"/>
+    <text name="CP_coverage_blocked" text="障碍或不可作业"/>
+    <text name="CP_coverage_unknown" text="实际田况未确认"/>
+    <text name="CP_coverage_reason_crop" text="作物保护"/>
+    <text name="CP_coverage_reason_permission" text="无权在此作业"/>
+    <text name="CP_coverage_reason_obstacle" text="作业范围内有障碍物"/>
+    <text name="CP_coverage_noDemand" text="当前范围内无需这项作业"/>
+    <text name="CP_coverage_cropProtected" text="当前作业会影响受保护的作物，请检查作物阶段和农具。"/>
+    <text name="CP_fieldwork_unverified" text="无法核实农具状态、地块权限或通行空间，已停止作业。请检查机具和田况。"/>
+    <text name="CP_fieldwork_noAccess" text="当前农场无权在此进行这项作业，已停工。请检查地块权限和合同。"/>
+    <text name="CP_coverage_reason_budget" text="已达到补作业规划上限"/>
+    <text name="CP_coverage_reason_blocked" text="安全条件或作业权限受限"/>
+    <text name="CP_coverage_reason_unsupported" text="当前机具不支持安全补作业"/>
+    <text name="CP_coverage_reason_unknown" text="缺少可靠的田况或机具数据"/>
+    <text name="CP_coverage_reason_restricted" text="局部任务仅限原作业范围"/>
+    <text name="CP_coverage_unreachable" text="无安全补作业路线"/>
+    <text name="CP_coverage_course" text="主路线与补作业路线"/>
+    <text name="CP_coverage_review" text="仍有区域待复核，开工后核实田况"/>
+    <text name="CP_coverage_estimate" text="仅为预测，实际结果以田况为准"/>
+    <text name="CP_coverage_overview" text="概览 · 放大查看细节"/>
+    <text name="CP_coverage_missing" text="当前路线没有有效的覆盖预览，请按当前机具和设置重新生成路线。"/>
+    <text name="CP_coverage_partial" text="预览中仍有遗漏或无法确认的区域。开工后将按实际田况复核，无法安全补作业时会保留提示。"/>
+    <text name="CP_coverage_progress" text="正在检查预计覆盖范围 %d%%，按返回键可取消。"/>
+    <text name="CP_coverage_cancelled" text="已取消覆盖检查。"/>
+    <text name="CP_coverage_timeout" text="路线生成超时，已取消检查。请检查田块范围和农具设置。"/>
+    <text name="CP_coverage_incomplete" text="原作业范围内仍有区域待复核，无法安全补作业。请检查田地和机具。"/>
+    <text name="CP_coverage_folded" text="农具已折叠，覆盖范围需在展开后复核。"/>
+    <text name="CP_coverage_reference" text="农具已折叠，当前预览参考上次展开时的测量。"/>
+    <text name="CP_coverage_refresh" text="机组状态已改变，正在重新计算预计覆盖。"/>
+    <text name="CP_coverage_reason_folded" text="展开农具后复核覆盖"/>
+    <text name="CP_coverage_reason_reference" text="参考上次展开时的作业面"/>
+    <text name="CP_route_island" text="预计机组在第 %d 个路径点附近可能侵入岛屿，请在开工前检查路线。"/>
+    <text name="CP_route_obstacle" text="第 %d 个路径点附近的预计通行范围内有固定障碍物，请在开工前检查路线。"/>
+    <text name="CP_route_review" text="第 %d 个路径点附近的转向空间尚未确认，接近时会复核。"/>
+    <text name="CP_coverage_unavailable" text="无法可靠识别农具作业面或田块范围。覆盖预览会标记为未知或暂不可用，不能据此确认已完成作业。"/>
+    <text name="CP_coverage_makeup_start" text="正在自动补作业，复核区域编号 %d。"/>
+    <text name="CP_demand_checking" text="正在检查作业需求，按返回键可取消。"/>
+    <text name="CP_demand_progress" text="正在检查作业需求 %d%%，按返回键可取消。"/>
+    <text name="CP_demand_cancelled" text="已取消作业需求检查。"/>
+    <text name="CP_demand_unsupported" text="当前农具或作业类型不支持按需判断。未切换为全田作业。"/>
+    <text name="CP_demand_precision" text="精准农业模式下无法可靠判断这项作业的需求。未切换为全田作业。"/>
+    <text name="CP_demand_material" text="请检查当前农具的作业材料和填充类型，再重新扫描。"/>
+    <text name="CP_demand_unknown" text="无法可靠判断田地的作业需求。未自动扩大作业范围。"/>
+    <text name="CP_demand_changed" text="田块、机具或设置已变更，请重新扫描。"/>
+    <text name="CP_demand_blocked" text="当前机组无法安全作业。请检查地块权限、作物阶段、农具模式和作业空间。"/>
+    <text name="CP_demand_empty" text="当前范围内未发现需要这项作业的区域。"/>
+    <text name="CP_demand_invalid" text="当前田块或机组数据无效，无法生成按需路线。"/>
+    <text name="CP_demand_noHistory" text="当前游戏和存档中均无匹配此田块和机具的可用记录。仅补作业不会搜索其他区域。"/>
+    <text name="CP_resume_missing" text="没有可用的续作记录，或原路线已被替换。请检查当前车辆和路线。"/>
+    <text name="CP_resume_incompatible" text="作业目标、田块或机具与原任务不匹配。已停止续作并保留原记录。"/>
+    <text name="CP_resume_uncertain" text="田况已变化，或部分区域无法可靠复核。已停止续作并保留原记录，请检查田地。"/>
+    <text name="CP_resume_empty" text="已复核原任务范围，没有待作业区域。"/>
+    <text name="CP_resume_checking" text="正在复核原任务的剩余作业和漏耕区域。停止 AI 工人可取消。"/>
+    <text name="CP_resume_partial" text="仅续作可安全作业的区域。其余区域已保留，请检查田况和机具。"/>
+    <text name="CP_resume_cancelled" text="智能续作未启动。请在起始点选择“智能续作”，再启动 AI 工人。"/>
+    <text name="CP_resume_timeout" text="续作复核超时。已保留原记录，请检查田地和机具后重试。"/>
+    <text name="CP_demand_tooLarge" text="作业范围超出单次扫描上限。请缩小范围后重试。"/>
+    <text name="CP_demand_incomplete" text="部分区域的作业结果尚未确认，请检查田地并重新扫描。"/>
+    <text name="CP_demand_multiplayer" text="当前联机环境不支持此作业范围。未切换为全田作业。"/>
+    <text name="CP_demand_special" text="这种特殊路线不支持按需作业或仅补作业。未切换为全田作业。"/>
+    <text name="CP_demand_rescan" text="请按当前田况和机具重新扫描并生成路线。"/>
+    <text name="CP_demand_partial" text="仅载入符合条件的作业段。部分区域暂时无法处理，请检查田况和机具后重新扫描。"/>
+    <text name="CP_demand_makeupFailed" text="无法为剩余区域规划安全的补作业路线。请检查田地和机具。"/>
+    <text name="CP_demand_invalidCourse" text="当前路线与所选作业范围不匹配，请重新生成路线。"/>
+    <text name="CP_demand_conditionsChanged" text="AI 工人 %s 已停止。作业条件已变更，请重新扫描。"/>
+    <text name="CP_demand_remaining" text="AI 工人 %s 已停止。仍有待作业或无法确认的区域，请检查并重新扫描。"/>
+    <text name="CP_demand_completed" text="AI 工人 %s 已复查，当前范围内已无待作业区域。"/>
+    <text name="CP_fieldwork_route_clearance_warning" text="第 %d 个路径点附近的转向或收尾空间有限，作业时将重新检查。"/>
+    <text name="CP_fieldwork_unfinished" text="仍有 %d 段作业未能确认覆盖，请检查并手动补作业。"/>
+    <text name="CP_fieldwork_makeup_start" text="正在规划补作业，原路线第 %d 个路径点附近。"/>
+    <text name="CP_fieldwork_makeup_done" text="已记录的缺口均已由作业轨迹覆盖。"/>
+    <text name="CP_fieldwork_finish_blocked" text="第 %d 个路径点附近收尾受阻，正在抬具并重新规划。"/>
+    <text name="CP_fieldwork_boundary_unsafe" text="无法确认田边有足够的安全进场空间。已停止并保留作业进度，请检查田边障碍。"/>
+    <text name="CP_fieldwork_corner_incomplete" text="弯道外缘仍有作业区域待复核。已停止，请检查该处田况。"/>
     <text name="CP_ai_messageErrorGroundUnloadNotSupported" text="AI 工人 %s 已意外停止工作 - 无法在场地卸载!!"/>
     <text name="CP_ai_messageErrorCutterNotSupported" text="AI 工人 %s 已意外停止工作- 无法连接收割台！"/>
     <text name="CP_ai_messageErrorAutomaticCutterAttachNotActive" text="AI 工人 %s 已意外停止工作 - 禁用自动切割器连接！"/>
     <text name="CP_ai_messageErrorWrongMissionFruitType" text="AI 工人 %s 已意外停止工作 - 所选任务的填充类型错误!"/>
-    <text name="CP_ai_messageErrorTooFarFromField" text="Vehicle is too far away from the field."/>
+    <text name="CP_ai_messageErrorTooFarFromField" text="车辆距离田地太远。"/>
     <!---->
     <!--AI fieldwork task descriptions-->
     <!---->
@@ -156,7 +238,7 @@
     <!---->
     <!--Hud settings-->
     <!---->
-    <text name="CP_hud_settings_selectedJob_title" text="TODO: 选择设置:"/>
+    <text name="CP_hud_settings_selectedJob_title" text="已选作业:"/>
     <!---->
     <!--Vehicle settings-->
     <!---->
@@ -194,18 +276,23 @@
     <text name="CP_vehicle_setting_foldImplementAtEnd_tooltip" text="开启/关闭 工作结束时工具的自动收起。"/>
     <text name="CP_vehicle_setting_returnToStart_title" text="返回起始位置"/>
     <text name="CP_vehicle_setting_returnToStart_tooltip" text="完成工作后返回起始位置."/>
-    <text name="CP_vehicle_setting_raiseImplementLate_title" text="升起工具"/>
-    <text name="CP_vehicle_setting_raiseImplementLate_tooltip" text="在转向开始时提前或晚些升起工具。"/>
+    <text name="CP_vehicle_setting_raiseImplementLate_title" text="升起农具"/>
+    <text name="CP_vehicle_setting_raiseImplementLate_tooltip" text="智能模式结合实际覆盖和下一段路线决定抬具时机。提前按农具前标记，晚些按后标记。遇到障碍时所有模式都会优先停车避让。"/>
+    <text name="CP_vehicle_setting_raiseImplementLate_smart" text="智能"/>
     <text name="CP_vehicle_setting_raiseImplementLate_early" text="提前"/>
     <text name="CP_vehicle_setting_raiseImplementLate_late" text="晚些"/>
-    <text name="CP_vehicle_setting_lowerImplementEarly_title" text="降低的工具"/>
-    <text name="CP_vehicle_setting_lowerImplementEarly_tooltip" text="在转向结束时提前或晚些降低工具。"/>
+    <text name="CP_vehicle_setting_lowerImplementEarly_title" text="降低农具"/>
+    <text name="CP_vehicle_setting_lowerImplementEarly_tooltip" text="智能模式优先完整进场，空间不足时仅在能保证作业衔接的范围内缩短倒车。提前按农具前标记，晚些按后标记。所有模式都要求对齐并保留避障。"/>
+    <text name="CP_vehicle_setting_lowerImplementEarly_smart" text="智能"/>
     <text name="CP_vehicle_setting_lowerImplementEarly_early" text="提前"/>
     <text name="CP_vehicle_setting_lowerImplementEarly_late" text="晚些"/>
-    <text name="CP_vehicle_setting_turnOnField_title" text="仅在田地范围内作业"/>
-    <text name="CP_vehicle_setting_turnOnField_tooltip" text="不超出田地范围，对某些工具无效。"/>
-    <text name="CP_vehicle_setting_restartCourseAtEnd_title" text="Restart course at the end"/>
-    <text name="CP_vehicle_setting_restartCourseAtEnd_tooltip" text="Restart the fieldwork course at the 1st waypoint."/>
+    <text name="CP_vehicle_setting_turnOnField_title" text="转弯边界"/>
+    <text name="CP_vehicle_setting_turnOnField_tooltip" text="智能边界优先在田内转弯。只有确认田外短距离内有安全空间时，才允许机组小幅外摆。严格田内和允许田外模式也保留碰撞保护。所有模式均不扩大作业范围。"/>
+    <text name="CP_vehicle_setting_turnOnField_smart" text="智能边界（推荐）"/>
+    <text name="CP_vehicle_setting_turnOnField_strict" text="严格田内"/>
+    <text name="CP_vehicle_setting_turnOnField_outside" text="允许田外"/>
+    <text name="CP_vehicle_setting_restartCourseAtEnd_title" text="结束后重新开始路线"/>
+    <text name="CP_vehicle_setting_restartCourseAtEnd_tooltip" text="田地作业到达终点后从第 1 个路径点重新开始循环作业。"/>
     <text name="CP_vehicle_setting_avoidFruit_title" text="避开作物"/>
     <text name="CP_vehicle_setting_avoidFruit_tooltip" text="工人将尽量避免开车碾压种植作物。"/>
     <text name="CP_vehicle_setting_toolOffsetX_title" text="工具横向调整"/>
@@ -216,8 +303,8 @@
     <text name="CP_vehicle_setting_combineOffsetX_tooltip" text="收割机管向左(+)和向右(-)的调整"/>
     <text name="CP_vehicle_setting_combineOffsetZ_title" text="前/后 偏移调整"/>
     <text name="CP_vehicle_setting_combineOffsetZ_tooltip" text="收割机管向前(+)和向后(-)的调整"/>
-    <text name="CP_vehicle_setting_fullThreshold_title" text="清空:"/>
-    <text name="CP_vehicle_setting_fullThreshold_tooltip" text="TODO"/>
+    <text name="CP_vehicle_setting_fullThreshold_title" text="满载阈值"/>
+    <text name="CP_vehicle_setting_fullThreshold_tooltip" text="当卸粮车的装载量超过该百分比时，不再继续等待联合收割机，直接前往卸载。"/>
     <text name="CP_vehicle_setting_useAdditiveFillUnit_title" text="检查青贮添加剂"/>
     <text name="CP_vehicle_setting_useAdditiveFillUnit_tooltip" text="工作中的车辆青贮添加剂存箱是空的会停止工作。"/>
     <text name="CP_vehicle_setting_symmetricLaneChange_title" text="对称变道"/>
@@ -235,11 +322,11 @@
     <!---->
     <text name="CP_vehicle_setting_subTitle_bunkerSilo" text="青贮池作业"/>
     <text name="CP_vehicle_setting_bunkerSiloWorkWidth_title" text="工作宽度"/>
-    <text name="CP_vehicle_setting_bunkerSiloWorkWidth_tooltip" text="工作宽度. 调整范围: 0 - 50"/>
-    <text name="CP_vehicle_setting_levelerHeightOffset_title" text="护罩高度调整"/>
-    <text name="CP_vehicle_setting_levelerHeightOffset_tooltip" text="护罩与地面高度调整. 调整范围: 0 - 1"/>
-    <text name="CP_vehicle_setting_loadingShovelHeightOffset_title" text="铲斗装载调整. 调整范围: -1 - 1"/>
-    <text name="CP_vehicle_setting_loadingShovelHeightOffset_tooltip" text="铲斗卸载调整. 调整范围: -1 - 1"/>
+    <text name="CP_vehicle_setting_bunkerSiloWorkWidth_tooltip" text="工作宽度。调整范围: 3 - 50"/>
+    <text name="CP_vehicle_setting_levelerHeightOffset_title" text="推板高度调整"/>
+    <text name="CP_vehicle_setting_levelerHeightOffset_tooltip" text="推板与地面高度调整。调整范围: 0 - 0.5"/>
+    <text name="CP_vehicle_setting_loadingShovelHeightOffset_title" text="铲斗高度偏移"/>
+    <text name="CP_vehicle_setting_loadingShovelHeightOffset_tooltip" text="铲斗装载位置的高度偏移。调整范围: -1 - 1"/>
     <!---->
     <!--Vehicle settings speed-->
     <!---->
@@ -277,10 +364,10 @@
     <text name="CP_vehicle_setting_unloadOnFirstHeadland_tooltip" text="收割机将在第一个转角呼叫拖车。"/>
     <text name="CP_vehicle_setting_strawSwath_title" text="地头产生秸秆堆"/>
     <text name="CP_vehicle_setting_strawSwath_tooltip" text="启用/禁用条形秸秆堆功能或仅在田间地头禁用。"/>
-    <text name="CP_vehicle_setting_pipeOffsetX_title" text="Pipe offset X"/>
-    <text name="CP_vehicle_setting_pipeOffsetX_tooltip" text="Pipe offset X"/>
-    <text name="CP_vehicle_setting_pipeOffsetZ_title" text="Pipe offset Z"/>
-    <text name="CP_vehicle_setting_pipeOffsetZ_tooltip" text="Pipe offset Z"/>
+    <text name="CP_vehicle_setting_pipeOffsetX_title" text="卸粮管横向偏移"/>
+    <text name="CP_vehicle_setting_pipeOffsetX_tooltip" text="卸粮管横向偏移"/>
+    <text name="CP_vehicle_setting_pipeOffsetZ_title" text="卸粮管纵向偏移"/>
+    <text name="CP_vehicle_setting_pipeOffsetZ_tooltip" text="卸粮管纵向偏移"/>
     <text name="CP_vehicle_setting_callUnloaderPercent_title" text="呼叫卸载拖车"/>
     <text name="CP_vehicle_setting_callUnloaderPercent_tooltip" text="当收割机填充高于此值时，呼叫卸载车。"/>
     <text name="CP_vehicle_setting_strawSwath_onlyCenter" text="田间地头禁用"/>
@@ -294,8 +381,13 @@
     <text name="CP_vehicle_courseGeneratorSetting_subTitle_headland" text="田埂线路设置"/>
     <text name="CP_vehicle_courseGeneratorSetting_subTitle_center" text="田地中心路线设置"/>
     <text name="CP_vehicle_courseGeneratorSetting_subTitle_island" text="障碍绕行设置"/>
+    <text name="CP_vehicle_courseGeneratorSetting_workScope_title" text="作业范围"/>
+    <text name="CP_vehicle_courseGeneratorSetting_workScope_tooltip" text="全田作业沿整条路线作业。智能按需作业按当前机具和田况筛选。仅补作业复查该车上次任务中可能遗漏的区域，可使用存档中经核实的记录。"/>
+    <text name="CP_vehicle_courseGeneratorSetting_workScope_full" text="全田作业"/>
+    <text name="CP_vehicle_courseGeneratorSetting_workScope_demand" text="智能按需作业"/>
+    <text name="CP_vehicle_courseGeneratorSetting_workScope_makeup" text="仅补作业"/>
     <text name="CP_vehicle_courseGeneratorSetting_workWidth_title" text="工作宽度"/>
-    <text name="CP_vehicle_courseGeneratorSetting_workWidth_tooltip" text="调整工作宽度。 调整范围: 0 - 50"/>
+    <text name="CP_vehicle_courseGeneratorSetting_workWidth_tooltip" text="调整工作宽度。调整范围: 0.5 - 57"/>
     <text name="CP_vehicle_courseGeneratorSetting_autoHeadlandCount_title" text="地头圈数计算方式"/>
     <text name="CP_vehicle_courseGeneratorSetting_autoHeadlandCount_tooltip" text="自动模式先按机组尺寸和转弯空间预估圈数。生成路线后，田地校验显示本田实际采用的圈数。切换到手动可恢复原值。"/>
     <text name="CP_vehicle_courseGeneratorSetting_autoHeadlandCount_manual" text="手动设置"/>
@@ -307,13 +399,13 @@
     <text name="CP_vehicle_courseGeneratorSetting_headlandOverlapPercent_title" text="绕行线路重叠范围"/>
     <text name="CP_vehicle_courseGeneratorSetting_headlandOverlapPercent_tooltip" text="以工作宽度的百分比重叠地头路径。 调整范围: 0 - 25"/>
     <text name="CP_vehicle_courseGeneratorSetting_fieldMargin_title" text="田地边界"/>
-    <text name="CP_vehicle_courseGeneratorSetting_fieldMargin_tooltip" text="设置田地边界。正值会减少田地范围的大小，负值使工作区域超出了田地范围的限制。 调整范围: -5 - 5.8"/>
+    <text name="CP_vehicle_courseGeneratorSetting_fieldMargin_tooltip" text="设置田地边界偏移。正值会向内缩减作业范围，负值会向外扩展超出田地边缘。调整范围: -5 - 6"/>
     <text name="CP_vehicle_courseGeneratorSetting_rowsToSkip_title" text="要跳过的路径"/>
     <text name="CP_vehicle_courseGeneratorSetting_rowsToSkip_tooltip" text="决定到达当前路径的终点时要跳过多少行路径。 调整范围: 0 - 6"/>
     <text name="CP_vehicle_courseGeneratorSetting_numberOfCircles_title" text="圆环圈数"/>
     <text name="CP_vehicle_courseGeneratorSetting_numberOfCircles_tooltip" text="设置车辆围绕区域地块工作的圈数。 调整范围: 1 - 12"/>
     <text name="CP_vehicle_courseGeneratorSetting_rowsPerLand_title" text="区域路径行数"/>
-    <text name="CP_vehicle_courseGeneratorSetting_rowsPerLand_tooltip" text="设置每个区域中有多少行路径。 调整范围: 0 - 24"/>
+    <text name="CP_vehicle_courseGeneratorSetting_rowsPerLand_tooltip" text="设置每个区域中有多少行路径。调整范围: 2 - 24"/>
     <text name="CP_vehicle_courseGeneratorSetting_headlandClockwise_title" text="转角方向"/>
     <text name="CP_vehicle_courseGeneratorSetting_headlandClockwise_tooltip" text="设置车辆在转角处是顺时针行驶还是逆时针行驶。"/>
     <text name="CP_vehicle_courseGeneratorSetting_centerClockwise_title" text="路径规划方向"/>
@@ -426,17 +518,17 @@
     <text name="CP_global_setting_showActionEventHelp_tooltip" text="显示行动事件帮助文本。"/>
     <text name="CP_global_setting_showsAllActiveCourses_title" text="显示所有活动任务 "/>
     <text name="CP_global_setting_showsAllActiveCourses_tooltip" text="在地图上显示所有活动任务。 "/>
-    <text name="CP_global_setting_drawOntoTheHudMap_title" text="在迷你地图上学习任务"/>
-    <text name="CP_global_setting_drawOntoTheHudMap_tooltip" text="允许在迷你地图上显示任。"/>
+    <text name="CP_global_setting_drawOntoTheHudMap_title" text="在小地图上显示路线"/>
+    <text name="CP_global_setting_drawOntoTheHudMap_tooltip" text="允许在小地图上显示作业路线。"/>
     <text name="CP_global_setting_infoTextHudActive_title" text="显示信息文本窗口 "/>
     <text name="CP_global_setting_infoTextHudActive_tooltip" text="显示一个信息文本窗口。"/>
     <text name="CP_global_setting_infoTextHudActive_active_hide_without_message" text="任务不显示，无消息"/>
     <text name="CP_global_setting_infoTextHudPlayerMouseActive_title" text="车外鼠标交互"/>
     <text name="CP_global_setting_infoTextHudPlayerMouseActive_tooltip" text="启用/禁用车辆外的鼠标交互。"/>
-    <text name="CP_global_setting_isHudMoveable_title" text="Hud is moveable"/>
-    <text name="CP_global_setting_isHudMoveable_tooltip" text="Enables/disables the possiblity to move the hud."/>
-    <text name="CP_global_setting_isInfoTextHudMoveable_title" text="Info text hud is moveable"/>
-    <text name="CP_global_setting_isInfoTextHudMoveable_tooltip" text="Enables/disables the possiblity to move the info text hud."/>
+    <text name="CP_global_setting_isHudMoveable_title" text="允许拖动迷你HUD"/>
+    <text name="CP_global_setting_isHudMoveable_tooltip" text="启用/禁用拖动迷你HUD界面位置。"/>
+    <text name="CP_global_setting_isInfoTextHudMoveable_title" text="允许拖动信息面板"/>
+    <text name="CP_global_setting_isInfoTextHudMoveable_tooltip" text="启用/禁用拖动信息文本面板位置。"/>
     <text name="CP_global_setting_preferCustomFields_title" text="首选自定义田地"/>
     <text name="CP_global_setting_preferCustomFields_tooltip" text="使用自定义田地，即使有原始田地。"/>
     <text name="CP_global_setting_distanceUnit_title" text="长度单位"/>
@@ -486,7 +578,7 @@
     <!---->
     <!--Course editor-->
     <!---->
-    <text name="CP_editor_course_title" text="任务线路编辑"/>
+    <text name="CP_editor_course_title" text="任务线路编辑 : %s"/>
     <text name="CP_editor_custom_field_title" text="自定义田地管理 : %s"/>
     <text name="CP_editor_change_lane_offset" text="调整选中田垄偏移量(%s)"/>
     <text name="CP_editor_save_changes" text="是否保存对 %s 的修改?"/>
@@ -1045,33 +1137,32 @@ hud还显示助手工作时堆或思洛存储器的剩余填充水平。
     <text name="input_CP_DBG_CHANNEL_TOGGLE_CURRENT" text="CP: 切换当前调试通道。 "/>
     <text name="input_CP_DBG_CHANNEL_MENU_VISIBILITY" text="CP: 显示调试通道菜单 是/否。"/>
     <text name="input_CP_OPEN_CLOSE_VEHICLE_SETTING_DISPLAY" text="CP: 打开/关闭车辆设置"/>
-    <text name="input_CP_START_STOP" text="CP: 启动/停止作业
-"/>
-    <text name="input_CP_START_STOP_AT_FIRST_WAYPOINT" text="CP:  在任务起点启停"/>
+    <text name="input_CP_START_STOP" text="CP: 启动/停止作业"/>
+    <text name="input_CP_START_STOP_AT_FIRST_WAYPOINT" text="CP: 在任务起点启停"/>
     <text name="input_CP_START_STOP_AT_NEAREST_WAYPOINT" text="CP: 在最近的任务点启停"/>
-    <text name="input_CP_START_STOP_AT_LAST_WAYPOINT" text="CP: 在任务终点启停"/>
-    <text name="input_CP_GENERATE_COURSE" text="CP: 切换当前作业任务"/>
+    <text name="input_CP_START_STOP_AT_LAST_WAYPOINT" text="CP: 在上次作业位置启停"/>
+    <text name="input_CP_GENERATE_COURSE" text="CP: 生成田地作业路线"/>
     <text name="input_CP_CHANGE_SELECTED_JOB" text="CP: 切换选定作业"/>
     <text name="input_CP_CHANGE_STARTING_POINT" text="CP: 修改起始点位置"/>
     <text name="input_CP_CLEAR_COURSE" text="CP: 清除当前作业路线"/>
     <text name="input_CP_CHANGE_COURSE_VISIBILITY" text="CP: 切换路线显示状态"/>
-    <text name="input_CP_TOGGLE_MOUSE" text="CP: 鼠标标控制"/>
-    <text name="input_CP_OPEN_CLOSE_HUD" text="CP: 打开/关闭迷你HUB"/>
+    <text name="input_CP_TOGGLE_MOUSE" text="CP: 切换鼠标控制"/>
+    <text name="input_CP_OPEN_CLOSE_HUD" text="CP: 打开/关闭迷你HUD"/>
     <text name="input_CP_OPEN_VEHICLE_SETTINGS" text="CP: 打开车辆设置"/>
-    <text name="input_CP_OPEN_GLOBAL_SETTINGS" text="CP:打开全局设置"/>
+    <text name="input_CP_OPEN_GLOBAL_SETTINGS" text="CP: 打开全局设置"/>
     <text name="input_CP_OPEN_COURSEGENERATOR_SETTINGS" text="CP: 打开作业生成器"/>
     <text name="input_CP_OPEN_COURSEMANAGER" text="CP: 打开任务管理"/>
-    <text name="input_CP_CALL_GRAIN_CART" text="CP: Toggle unloader for manually driven harvester"/>
+    <text name="input_CP_CALL_GRAIN_CART" text="CP: 为手动收割机呼叫/取消卸粮车"/>
     <text name="input_CP_OPEN_INGAME_MENU" text="CP: 打开游戏内菜单"/>
     <!---->
     <!--manualChopper-->
     <!---->
-    <text name="CP_vehicle_setting_manualChopperSide_title" text="Manual forage harvester: unloader position"/>
-    <text name="CP_vehicle_setting_manualChopperSide_tooltip" text="Preferred CP unloader position alongside a manually driven forage harvester. If blocked, the unloader waits or follows behind."/>
-    <text name="CP_vehicle_setting_manualChopperSide_auto" text="Automatic"/>
-    <text name="CP_vehicle_setting_manualChopperSide_left" text="Left"/>
-    <text name="CP_vehicle_setting_manualChopperSide_right" text="Right"/>
-    <text name="CP_vehicle_setting_manualChopperSide_behind" text="Behind"/>
-    <text name="CP_infoTexts_manualChopperWaiting" text="Manual unloader: waiting for clear ground or alignment"/>
+    <text name="CP_vehicle_setting_manualChopperSide_title" text="手动青贮机：卸粮车跟车位置"/>
+    <text name="CP_vehicle_setting_manualChopperSide_tooltip" text="手动驾驶青贮收割机时，CP 卸粮车优先跟车的方位；受阻时将等待或跟在后方。"/>
+    <text name="CP_vehicle_setting_manualChopperSide_auto" text="自动"/>
+    <text name="CP_vehicle_setting_manualChopperSide_left" text="左侧"/>
+    <text name="CP_vehicle_setting_manualChopperSide_right" text="右侧"/>
+    <text name="CP_vehicle_setting_manualChopperSide_behind" text="后方"/>
+    <text name="CP_infoTexts_manualChopperWaiting" text="手动卸粮车：正在等待空旷地面或对齐"/>
   </texts>
 </l10n>

@@ -19,8 +19,9 @@ function FieldworkContext:init(field, workingWidth, turningRadius, nHeadlands)
     self.fieldMargin = 0
     self.nHeadlands = nHeadlands
     self.nHeadlandsWithRoundCorners = 0
-    self.headlandClockwise = true
+    self.headlandClockwise = false
     self.headlandFirst = true
+    self.towLength = 0
 
     self.fieldCornerRadius = 0
     self.sharpenCorners = true

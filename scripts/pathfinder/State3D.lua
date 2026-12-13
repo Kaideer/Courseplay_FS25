@@ -178,8 +178,10 @@ function State3D:reverseHeading()
 end
 
 function State3D:getNextTrailerHeading(d, hitchLength)
-    if hitchLength then
+    if hitchLength and hitchLength > 0.01 then
         return (self.tTrailer + d / hitchLength * math.sin(self.t - self.tTrailer))
+    elseif hitchLength then
+        return self.t
     else
         return 0
     end

@@ -755,6 +755,42 @@ function AIUtil.canReverse(vehicle)
 	end
 end
 
+local function isPartOfImplement(node, implement)
+	if not implement or not node or node == 0 or not entityExists(node) then
+		return false
+	end
+	if implement.rootNode and implement.rootNode ~= 0 and ImplementUtil.isPartOfNode(node, implement.rootNode) then
+		return true
+	end
+	if type(implement.components) == 'table' then
+		for _, component in ipairs(implement.components) do
+			if component and component.node and component.node ~= 0 and ImplementUtil.isPartOfNode(node, component.node) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function otherImplementBlocksTurnBackward(vehicle, allowedImplement)
+	if not vehicle or not vehicle.getAttachedImplements then
+		return false
+	end
+	for _, attachment in ipairs(vehicle:getAttachedImplements()) do
+		local obj = attachment and attachment.object
+		if obj and obj ~= allowedImplement then
+			if obj.getBlockTurnBackward and obj:getBlockTurnBackward() then
+				return true
+			end
+			if AIVehicleUtil.getAttachedImplementsBlockTurnBackward and
+					AIVehicleUtil.getAttachedImplementsBlockTurnBackward(obj) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 --- A tool may disallow a standard K-turn while supplying a reference node for
 --- straight reversing (e.g. 2730 Ripper). Only use the dedicated trailer driver
 --- for a single, directly attached wheeled tool. Never enable curved reverse
@@ -765,16 +801,20 @@ function AIUtil.canBackStraight(vehicle, implement)
 		return false
 	end
 	implement = implement or AIUtil.getFirstReversingImplementWithWheels(vehicle, true)
-	if not implement or not implement.steeringAxleNode or not implement.getAttacherVehicle or
+	if not implement or not implement.steeringAxleNode or implement.steeringAxleNode == 0 or
+			not entityExists(implement.steeringAxleNode) or not implement.getAttacherVehicle or
 			implement:getAttacherVehicle() ~= vehicle then
 		return false
 	end
 	if AIUtil.getFirstReversingImplementWithWheels(implement, true) then
 		return false
 	end
+	if otherImplementBlocksTurnBackward(vehicle, implement) then
+		return false
+	end
 	local node = (AIVehicleUtil.getAIToolReverserDirectionNode and AIVehicleUtil.getAIToolReverserDirectionNode(vehicle)) or
 			(vehicle.getAIToolReverserDirectionNode and vehicle:getAIToolReverserDirectionNode())
-	if node and node ~= 0 and entityExists(node) and ImplementUtil.isPartOfNode(node, implement.rootNode) then
+	if isPartOfImplement(node, implement) then
 		return true
 	end
 	return AIUtil.canReverse(vehicle)
@@ -792,8 +832,9 @@ function AIUtil.canBackAtHeadland(vehicle)
 	if tool then
 		-- Only one trailer is modeled by the reverse driver and collision checks.
 		for _, attachment in ipairs(vehicle:getAttachedImplements()) do
-			if attachment.object ~= tool and AIUtil.isObjectAttachedOnTheBack(vehicle, attachment.object)
-					and ImplementUtil.isWheeledImplement(attachment.object) then
+			if attachment and attachment.object and attachment.object ~= tool and
+					AIUtil.isObjectAttachedOnTheBack(vehicle, attachment.object) and
+					ImplementUtil.isWheeledImplement(attachment.object) then
 				return false
 			end
 		end

@@ -105,7 +105,7 @@ end
 
 --- Stuff we need to do during the turn no matter what turn type we are using
 function AITurn:turn()
-    return nil, nil, nil, self:getForwardSpeed()
+    return nil, nil, nil, self.ppc:isReversing() and self:getReverseSpeed() or self:getForwardSpeed()
 end
 
 function AITurn:startRecoveryTurn(...)
@@ -119,6 +119,9 @@ function AITurn:startRecoveryTurn(...)
 end
 
 function AITurn:onBlocked()
+    -- The fieldwork controller sees the same accepted sensor hit after
+    -- getDriveData. It owns the stop, lift, coverage and recovery sequence.
+    if self.driveStrategy.recovery then return end
     if self.guardedHeadland then
         -- The generic recovery backs up first when reverse pathfinding is
         -- disabled. Do not send a trailer back along a blocked corner.
@@ -141,6 +144,12 @@ end
 function AITurn:onWaypointPassed(ix, course)
     self:debug('onWaypointPassed %d', ix)
     if ix == course:getNumberOfWaypoints() and self.state == self.states.ENDING_TURN then
+        if self.turnContext.smartEntry then
+            -- Reaching PPC's tracking extension is never a substitute for
+            -- standstill, alignment and hydraulic readiness.
+            self.entryLimit = true
+            return
+        end
         self:debug('Last waypoint reached, resuming fieldwork')
         self:resumeFieldworkAfterTurn(self.turnContext.turnEndWpIx)
     end
@@ -240,19 +249,25 @@ end
 
 function AITurn:getDriveData(dt)
     if self.blockedCorner then
-        self:requestWorkStartRealignment()
+        if self.tryRecoverSmartEntry and self:tryRecoverSmartEntry('blocked') then
+            self.blockedCorner = nil
+        else
+            self:requestWorkStartRealignment()
+        end
         return nil, nil, nil, 0
     end
+    if self.entryCorrection then return self:updateEntryCorrection() end
     if self.cornerCheck and not self:canContinueCorner() then
         return nil, nil, nil, 0
     end
-    local maxSpeed = self:getForwardSpeed()
+    local maxSpeed = self.ppc:isReversing() and self:getReverseSpeed() or self:getForwardSpeed()
     local gx, gz, moveForwards
     if self.state == self.states.INITIALIZING then
         local rowFinishingCourse = self.turnContext:createFinishingRowCourse(self.vehicle, self:getRaiseImplementNode())
         self.ppc:setCourse(rowFinishingCourse)
         self.ppc:initialize(1)
         self.state = self.states.FINISHING_ROW
+        if self.driveStrategy.recovery then self.driveStrategy.recovery:reviewFinish(self) end
         -- Finishing the current row
     elseif self.state == self.states.FINISHING_ROW then
         self:finishRow(dt)
@@ -279,6 +294,8 @@ function AITurn:getRaiseImplementNode()
 end
 
 function AITurn:getLowerImplementNode()
+    local entry = self.turnContext.smartEntry
+    if entry and entry.node then return entry.node end
     if not self.lowerImplementNode then
         self.raiseImplementNode, self.lowerImplementNode = self:setRaiseLowerNodes()
     end
@@ -317,8 +334,12 @@ end
 
 function AITurn:finishRow(dt)
     -- keep driving straight until we need to raise our implements
-    self.workEndHandler:raiseImplementsAsNeeded(self:getRaiseImplementNode())
+    self.workEndHandler:raiseImplementsAsNeeded(self:getRaiseImplementNode(), self)
     if self.workEndHandler:allRaised() then
+        if self.driveStrategy.demand then
+            local tc = self.turnContext
+            self.driveStrategy.demand:passed(tc:isHeadlandCorner() and tc.turnEndWpIx or tc.turnStartWpIx)
+        end
         self.driveStrategy:raiseControllerEvent(AIDriveStrategyCourse.onFinishRowEvent, self.turnContext:isHeadlandCorner())
         self:debug('Row finished, starting turn.')
         self:startTurn()
@@ -331,8 +352,9 @@ function AITurn:endTurn(dt)
     -- check implements only if we are more or less in the right direction (next row's direction)
     if self.turnContext:isDirectionCloseToEndDirection(self.vehicle:getAIDirectionNode(), 30) then
         local _, missedStart = self.workStartHandler:lowerImplementsAsNeeded(self.turnContext.turnEndWpNode.node, false)
+        if self.workStartHandler.waitForStop then return false end
         if missedStart then
-            self:requestWorkStartRealignment()
+            self:requestWorkStartRealignment(self.workStartHandler.lastMissReason)
             return false
         end
         if self.workStartHandler:allLowered() then
@@ -351,30 +373,72 @@ function AITurn:releaseTurnListeners()
     end
 end
 
-function AITurn:requestWorkStartRealignment()
+function AITurn:requestWorkStartRealignment(reason)
     if self.replanning then return end
     self.replanning = true
+    self.entryCorrection = nil
+    self.turnContext.smartEntry = nil
     if self.guardedHeadland then
         -- Keep the exact turn end and never retry the rejected backing leg.
         self.turnContext.forwardOnlyRecovery = true
         self.turnContext.recoveryTarget = self:getLowerImplementNode()
+        if self.driveStrategy.recovery then self.driveStrategy.recovery:rememberReentry(self) end
     end
-    self:debug('Missed work start alignment at waypoint %d, requesting another approach', self.turnContext.turnEndWpIx)
+    if reason then
+        self:debug('Missed work start alignment at waypoint %d (%s), requesting another approach',
+                self.turnContext.turnEndWpIx, tostring(reason))
+    else
+        self:debug('Missed work start alignment at waypoint %d, requesting another approach', self.turnContext.turnEndWpIx)
+    end
     self:releaseTurnListeners()
     self.driveStrategy:requestWorkStartRealignment(self.driveStrategy.fieldWorkCourse, self.turnContext.turnEndWpIx, self.turnContext)
 end
 
 --- Give back control to the drive strategy
 function AITurn:resumeFieldworkAfterTurn(ix)
+    local s = self.driveStrategy
+    if s.fieldArcs and (s.fieldArcs.failure or s.fieldArcs.heldAt) then
+        s:setMaxSpeed(0)
+        return
+    end
+    -- With no usable AI markers the per-implement loop never requested
+    -- permission. An empty lowering list must not authorize contact.
+    if not self.callbackFunction and s.fieldArcs and self.workStartHandler.nObjectsToLower == 0 and
+            not s.fieldArcs:protectWork(true) then return end
+    if not self.callbackFunction and s.demand and (s.demand.patches or s.recovery.plan) and
+            (not self.workStartHandler.demandAuthorized or self.workStartHandler.nObjectsToLower == 0) then
+        -- A markerless tool must not get through the all-lowered (0 == 0)
+        -- fallback without a live permission and footprint decision.
+        s.demand:abort('unverified work entry')
+        return
+    end
     -- Also guard the last-waypoint fallback, where the normal lowering phase can be skipped.
     if not self.callbackFunction and self.workStartHandler.requireAlignment then
         local node = self:getLowerImplementNode()
-        if not self.workStartHandler:isAligned(node) or not self.workStartHandler:allLowered() then
-            self:requestWorkStartRealignment()
+        local settled = self.workStartHandler.reverseLoweredAt ~= nil
+        local errors = {}
+        local lowered = self.workStartHandler:allLowered()
+        if not lowered or not self.workStartHandler:isAligned(node, settled, errors) then
+            local reason = not lowered and 'implements not lowered at handoff' or
+                    string.format('handoff alignment lost (tractor %.2f deg/%.3f m, tool %.2f deg/%.3f m, settled %s)',
+                            errors.yaw or 0, errors.x or 0, errors.toolYaw or 0, errors.toolX or 0, tostring(settled))
+            self:requestWorkStartRealignment(reason)
             return
         end
+        local context, entry = self.turnContext, self.turnContext.smartEntry
+        if entry and entry.targetIx then
+            -- Keep the original corner until the stopped, aligned handoff.
+            -- The strategy records the omitted wedge only after hydraulics
+            -- and alignment are confirmed again in WAITING_FOR_LOWER.
+            if not s.recovery:stageCornerEntry(self,entry.targetIx) then
+                self:requestWorkStartRealignment('failed to stage shifted corner entry')
+                return
+            end
+            ix, context = entry.targetIx, nil
+        end
         self.driveStrategy.pendingWorkEntry = {
-            node = node, offset = self.workStartHandler.xOffset, ix = ix, context = self.turnContext
+            node = node, offset = self.workStartHandler.xOffset, ix = ix, context = context,
+            settled = settled, blockedGap = entry and entry.blockedGap or nil
         }
     end
     -- just in case, raise this event so plows are rotated to the working position. Should really never end up
@@ -501,6 +565,9 @@ function CourseTurn:init(vehicle, driveStrategy, ppc, proximityController, turnC
     self.guardedHeadland = self.name == 'CourseTurn' and fieldWorkCourse:getMultiTools() == 1 and
             turnContext:isHeadlandCorner() and turnContext.turnEndWp:isHeadlandTurn() and
             (not boundary or boundary == CourseGenerator.Headland.boundaryIdPrefix)
+    if self.guardedHeadland and driveStrategy.fieldArcs and not turnContext.arcReference then
+        turnContext.cpCornerPlan = driveStrategy.fieldArcs:cornerPlan(turnContext)
+    end
 end
 
 --- Check both the automatic and the shortened direction changes. PPC can
@@ -511,12 +578,513 @@ function CourseTurn:canContinueCorner()
     if changing and (not AIUtil.isStopped(self.vehicle) or g_time < self.cornerReadyAt) then
         return false
     end
+    if reverse and changing and self.turnContext.smartEntry and
+            self.ppc:getCurrentWaypointIx() > self.cornerCheck.legs.lastForward then
+        -- The implement may rotate or change sections during the turn.
+        self.turnContext.smartEntry.maximum = self:entryAllowance()
+        self.cornerCheck:refreshSweep()
+        self.cornerCheck.lastEntryHit = nil
+    end
     if reverse and not self.cornerCheck:reverseClear(self.ppc, changing) then
-        self:debug('Headland backing leg no longer clear or aligned')
-        self:requestWorkStartRealignment()
-        return false
+        -- Do not trust the planned reversal pose after the actual pull.
+        -- A hitch or direction rejection has no current entry contact and
+        -- may never be converted to permission to reverse.
+        local hit = self.cornerCheck.lastEntryHit
+        if not changing or not hit or not self.turnContext.smartEntry or
+                self.ppc:getCurrentWaypointIx() <= self.cornerCheck.legs.lastForward or
+                not self:tryAlternateExit(hit,true) then
+            self:debug('Headland backing leg no longer clear or aligned')
+            self:requestWorkStartRealignment()
+            return false
+        end
+    end
+    if reverse and changing and self.turnContext.smartEntry and
+            self.ppc:getCurrentWaypointIx() > self.cornerCheck.legs.lastForward then
+        if not self:applyEntrySelection(true) then
+            self:requestWorkStartRealignment()
+            return false
+        end
     end
     self.cornerReversing = reverse
+    return true
+end
+
+function CourseTurn:entryAllowance(candidate)
+    local s, tc = self.driveStrategy, self.turnContext
+    if math.abs(self.workStartHandler.xOffset) > 0.2 then return 0 end
+    local entry = candidate or tc.smartEntry
+    local limit = math.max(0, tc.frontMarkerDistance - tc.backMarkerDistance) + self.workWidth
+    if entry and entry.maxForward then limit = math.min(limit,entry.maxForward) end
+    return s.recovery.coverage:getSafeStartShortening(entry and entry.node or self:getLowerImplementNode(),
+            self.workWidth, limit, tc.frontMarkerDistance) or 0
+end
+
+function CourseTurn:prepareSmartEntry()
+    local s, tc = self.driveStrategy, self.turnContext
+    tc.smartEntry = nil
+    if not s.recovery or not CpVehicleSettings.isSmartLower(self.settings)
+            or self.settings.loopTurnsOnHeadland:getValue() then return end
+    local node = self:getLowerImplementNode()
+    local x, z, yaw = PathfinderUtil.getNodePositionAndDirection(node, 0, -tc.frontMarkerDistance)
+    tc.smartEntry = {full = {x = x, z = z}, yaw = yaw, maximum = self:entryAllowance(), shortening = 0}
+end
+
+function CourseTurn:applyEntrySelection(atSwitch)
+    local entry = self.turnContext.smartEntry
+    if not entry or not entry.selected or (entry.selected == entry.shortening and not entry.changed) then return true end
+    self:debug('Smart entry: shortening %.2f m, verified limit %.2f m', entry.selected, entry.maximum)
+    self.turnCourse = self.entryManeuver:setEntryShortening(entry.selected)
+    if not self.turnCourse then return false end
+    entry.changed = nil
+    if atSwitch then
+        self.driveStrategy:setMaxSpeed(0)
+        self.ppc:setCourse(self.turnCourse)
+        self.ppc:initializeForReversing(self.cornerCheck.legs.lastForward + 1)
+    end
+    return true
+end
+
+-- Log actual motion separately from the requested speed. The sensor pass
+-- runs after the turn update, so only retain a recent reading.
+function CourseTurn:traceEntry(reason, decision)
+    if not decision and self.nextEntryLog and g_time < self.nextEntryLog then return end
+    self.nextEntryLog = g_time + 2500
+    local entry, s, errors = self.turnContext.smartEntry, self.driveStrategy, {}
+    if not entry then return end
+    local guard = s.recovery and s.recovery.guard
+    local sensor = s.proximityController and s.proximityController.lastContact
+    if sensor and (type(sensor.time) ~= 'number' or g_time - sensor.time > 500) then sensor = nil end
+    local settled = entry.stopped == true
+    local aligned = WorkStartHandler and WorkStartHandler.isAlignedForWork and
+            WorkStartHandler.isAlignedForWork(self.vehicle, self:getLowerImplementNode(),
+                    self.workStartHandler.xOffset, errors, settled)
+    if aligned == nil and self.workStartHandler and self.workStartHandler.isAligned then
+        aligned = self.workStartHandler:isAligned(self:getLowerImplementNode(), settled, errors)
+    end
+    self:debug('Smart entry %s at %d, actual %.2f km/h, remaining %.3f m, shortening %.3f/%.3f m, ' ..
+            'tractor %.2f deg/%.3f m, tool %.2f deg/%.3f m, aligned %s, sensor %.2f m stopped %s, guard %s',
+            reason, self.turnContext.turnEndWpIx, math.abs(self.vehicle.lastSpeedReal or 0)*3600,
+            CpSmartTurnEntry.distance(self.vehicle, entry), entry.shortening, entry.maximum,
+            errors.yaw or 0, errors.x or 0, errors.toolYaw or 0, errors.toolX or 0, tostring(aligned),
+            sensor and sensor.distance or -1, tostring(sensor and sensor.stopped or false),
+            guard and guard.hit and (guard.hit.reason or guard.hit.kind) or 'clear')
+end
+
+local function hasSelectedWorkArea(tool, areas, settings)
+    if not CpActiveWorkAreas.selection then
+        return next(areas) ~= nil
+    end
+    for _, area in pairs(areas) do
+        if CpActiveWorkAreas.selection(tool, area, settings) == true then
+            return true
+        end
+    end
+    return false
+end
+
+local function hasFoldedWorkTool(vehicle)
+    if not CpActiveWorkAreas or not CpActiveWorkAreas.foldState or not vehicle or not vehicle.getChildVehicles then
+        return false
+    end
+    local settings = vehicle.getCpSettings and vehicle:getCpSettings()
+    for _, tool in pairs(vehicle:getChildVehicles()) do
+        local areas = tool.spec_workArea and tool.spec_workArea.workAreas
+        if areas and hasSelectedWorkArea(tool, areas, settings) and CpActiveWorkAreas.foldState(tool) == 'folded' then
+            return true
+        end
+    end
+    return false
+end
+
+-- The current pose must stand on its own merits, even if PPC reached its
+-- last point or a static obstacle prevented the last few centimetres.
+function CourseTurn:acceptStoppedEntry()
+    local entry = self.turnContext.smartEntry
+    if not entry or self.state ~= self.states.ENDING_TURN or not self.ppc:isReversing() or
+            not AIUtil.isStopped(self.vehicle) or
+            not self.workStartHandler:isAligned(self:getLowerImplementNode()) then return false end
+    entry.maximum = self:entryAllowance()
+    self.cornerCheck:refreshSweep()
+    local stopped = CpSmartTurnEntry.stopped(self.cornerCheck, self.cornerCheck:currentPose(),
+            entry.full, entry.yaw, entry.maximum)
+    if stopped == nil then return false end
+    -- No further movement on this tracking leg. Reinitializing PPC here
+    -- would reset its last-passed index and can issue another reverse goal.
+    entry.selected, entry.shortening, entry.stopped = stopped, stopped, true
+    entry.blockedExcess, entry.blockedGap = nil, nil
+    entry.plannedBlockedExcess, entry.plannedBlockedHit = nil, nil
+    entry.approvedMaximum = entry.maximum
+    entry.approvedRemaining = CpSmartTurnEntry.distance(self.vehicle, entry)
+    entry.rockingSince = nil
+    if CpActiveWorkAreas and CpActiveWorkAreas.signature then
+        entry.approvedSignature, entry.approvedSigReady = CpActiveWorkAreas.signature(self.vehicle, true)
+    else
+        entry.approvedSignature, entry.approvedSigReady = nil, nil
+    end
+    entry.checkedAt = g_time
+    return true
+end
+
+local function finite(n)
+    return type(n) == 'number' and n > -math.huge and n < math.huge
+end
+
+local function entryWorkDepth(tc)
+    if not tc or not finite(tc.frontMarkerDistance) or not finite(tc.backMarkerDistance) then
+        return 0
+    end
+    return math.max(0, tc.frontMarkerDistance - tc.backMarkerDistance)
+end
+
+-- Only called when reversing in ENDING_TURN was halted by a confirmed,
+-- persistent fixed boundary or stationary obstacle past entry.maximum,
+-- or when reaching a preflight/switch-approved bounded short-gap stop.
+-- Never relaxes alignment, pose clearance, dynamic excess bounds, or
+-- work-contact/demand gates, and stages the exact uncovered start strip
+-- for commit in WAITING_FOR_LOWER.
+function CourseTurn:acceptBlockedEntry(hit, planned)
+    local s, tc = self.driveStrategy, self.turnContext
+    local entry = tc and tc.smartEntry
+    local guard = s and s.recovery and s.recovery.guard
+    local coverage = s and s.recovery and s.recovery.coverage
+    if not entry or not guard or not coverage or not coverage.planBlockedStart or
+            not hit or (hit.kind ~= 'boundary' and hit.kind ~= 'stationary') or
+            self.state ~= self.states.ENDING_TURN or not self.ppc:isReversing() or
+            not AIUtil.isStopped(self.vehicle) or CpSmartTurnEntry.movingContact(s) then
+        return false
+    end
+    if planned then
+        if not finite(entry.plannedBlockedExcess) or entry.plannedBlockedExcess <= 0 or not entry.plannedBlockedHit then
+            return false
+        end
+    elseif not guard.blockedSince then
+        return false
+    end
+    local lowerNode = self:getLowerImplementNode()
+    if not self.workStartHandler:isAligned(lowerNode) then
+        return false
+    end
+    self.cornerCheck:refreshSweep()
+    local pose = self.cornerCheck:currentPose()
+    if not pose or not entry.full or not finite(entry.yaw) or
+            not finite(pose.x) or not finite(pose.y) or not finite(pose.t) or
+            not finite(entry.full.x) or not finite(entry.full.z) then
+        return false
+    end
+    local t = CpMathUtil.angleFromGame(entry.yaw)
+    local c, sinT = math.cos(t), math.sin(t)
+    local dx, dy = pose.x - entry.full.x, pose.y + entry.full.z
+    local distance = dx * c + dy * sinT
+    local side = dy * c - dx * sinT
+    if not finite(distance) or not finite(side) or math.abs(side) > 0.2 then
+        return false
+    end
+    if planned and distance - (entry.shortening or 0) > 0.30 then
+        -- Tractor stalled too far ahead of its planned short-gap stop.
+        return false
+    end
+    local liveMax = self:entryAllowance()
+    entry.maximum = liveMax
+    if distance <= liveMax then
+        return false
+    end
+    local maxExcess = CpSmartTurnEntry.maxBlockedExcess(self.workWidth, entryWorkDepth(tc))
+    local excessLimit = planned and (maxExcess + 0.20) or maxExcess
+    if not finite(maxExcess) or maxExcess <= 0 or distance - liveMax > excessLimit then
+        return false
+    end
+    -- Current stopped pose must pass the full unstripped collision, boundary,
+    -- and lowering work-contact checks.
+    local clear = self.cornerCheck:checkPose(pose)
+    if not clear then
+        return false
+    end
+    if self.cornerCheck.checkLowerPose and not self.cornerCheck:checkLowerPose(pose) then
+        return false
+    end
+    -- Re-verify live that a fixed boundary/stationary obstruction genuinely prevents backing further.
+    local probeDist
+    if hit.kind == 'boundary' then
+        probeDist = math.min(CpSmartTurnEntry.obstacleMargin,
+                CpSmartTurnEntry.brakeMargin + (planned and 0.55 or 0.35))
+    else
+        probeDist = CpSmartTurnEntry.obstacleMargin + (planned and 0.35 or 0)
+    end
+    local _, liveHit = self.cornerCheck:probeStraight(probeDist, false, true)
+    if liveHit and liveHit.kind ~= 'boundary' and liveHit.kind ~= 'stationary' then
+        return false
+    end
+    if planned then
+        -- Also re-verify via the exact reverse selector from the stopped pose so
+        -- cleared rear space, moving contacts in sensor reserve, or premature
+        -- open-space stops are strictly rejected while sway-bounded edges pass.
+        local canReachZero, selHit, selRequired = CpSmartTurnEntry.select(
+                self.cornerCheck, pose, entry.full, entry.yaw, liveMax)
+        if canReachZero ~= nil then
+            return false
+        end
+        if not selHit or (selHit.kind ~= 'boundary' and selHit.kind ~= 'stationary') then
+            return false
+        end
+        if not finite(selRequired) or distance - selRequired > 0.35 then
+            return false
+        end
+        liveHit = liveHit or selHit
+    end
+    if not liveHit or (liveHit.kind ~= 'boundary' and liveHit.kind ~= 'stationary') then
+        return false
+    end
+    local originIx = entry.targetIx or tc.turnEndWpIx
+    local maxIx
+    local patches = s.demand and s.demand.patchByIx
+    if patches then
+        local patch = patches[originIx]
+        if not patch then return false end
+        maxIx = patch.lastIx
+    end
+    local blockedGap = coverage:planBlockedStart(originIx, lowerNode, entry.yaw,
+            tc.frontMarkerDistance, distance, liveMax, self.workWidth, maxIx)
+    if not blockedGap then
+        return false
+    end
+    entry.selected, entry.shortening, entry.stopped = distance, distance, true
+    entry.blockedExcess = blockedGap.excess
+    entry.blockedGap = blockedGap
+    entry.plannedBlockedExcess, entry.plannedBlockedHit = nil, nil
+    entry.approvedMaximum = distance
+    entry.approvedRemaining = CpSmartTurnEntry.distance(self.vehicle, entry)
+    entry.rockingSince = nil
+    if CpActiveWorkAreas and CpActiveWorkAreas.signature then
+        entry.approvedSignature, entry.approvedSigReady = CpActiveWorkAreas.signature(self.vehicle, true)
+    else
+        entry.approvedSignature, entry.approvedSigReady = nil, nil
+    end
+    entry.checkedAt = g_time
+    s:info('Corner %d: blocked by %s (%s), lowering in place at %.2f m (%.2f m past %.2f m allowance), registering %.2f m uncovered strip',
+            tc.turnEndWpIx, tostring(liveHit.kind), tostring(liveHit.reason or liveHit.part or hit.reason or 'obstacle'),
+            distance, blockedGap.excess, liveMax, blockedGap.length)
+    return true
+end
+
+-- Called both by the normal final approach and by the no-progress watchdog.
+-- Success owns the stop until the next turn update. Never consume a timeout
+-- twice while waiting for the same hydraulic or material controller.
+function CourseTurn:tryRecoverSmartEntry(reason)
+    local s, entry = self.driveStrategy, self.turnContext.smartEntry
+    if not entry or entry.stopped or self.entryCorrection or self.replanning or not self.cornerCheck or not self.cornerCheck.legs or
+            not s.recovery or self.state ~= self.states.ENDING_TURN or not self.ppc:isReversing() or
+            self.ppc:getCourse() ~= self.turnCourse or self.ppc:getCurrentWaypointIx() <= self.cornerCheck.legs.lastForward or
+            self.workStartHandler:oneLowered() or self.workStartHandler.reverseLoweredAt or
+            self.workStartHandler.nObjectsToLower == 0 or s.frozen or s:isBeingHeld() or not AIUtil.isStopped(self.vehicle) then
+        return false
+    end
+    local guard = s.recovery.guard
+    local hit, sensor = guard.hit, s.proximityController.lastContact
+    if CpSmartTurnEntry.movingContact(s) or (hit and hit.kind ~= 'boundary' and hit.kind ~= 'stationary')
+            or (not hit and (reason == 'blocked' or (sensor and sensor.stopped and g_time - sensor.time <= 500))) then
+        self:traceEntry('unconfirmed or moving obstruction', true)
+        return false
+    end
+    local remaining = CpSmartTurnEntry.distance(self.vehicle, entry)
+    if reason ~= 'blocked' and remaining > CpSmartTurnEntry.obstacleMargin then return false end
+    s:setMaxSpeed(0)
+    local plannedHit = entry.plannedBlockedExcess and entry.plannedBlockedHit and (hit or entry.plannedBlockedHit) or nil
+    if self:acceptStoppedEntry() then
+        self:traceEntry('verified stop: ' .. tostring(reason), true)
+        entry.confirmedHit = hit
+    elseif reason == 'blocked' and self:acceptBlockedEntry(hit, false) then
+        self:traceEntry('verified blocked stop: ' .. tostring(hit and (hit.reason or hit.kind) or reason), true)
+        entry.confirmedHit = hit
+    elseif plannedHit and (reason == 'target' or reason == 'stalled') and self:acceptBlockedEntry(plannedHit, true) then
+        self:traceEntry('verified planned blocked stop: ' .. tostring(plannedHit.reason or plannedHit.kind or reason), true)
+        entry.confirmedHit = hit
+    else
+        -- A detected physical obstruction is never cleared by a local retry.
+        if reason == 'blocked' or guard.blockedSince or entry.plannedBlockedExcess or entry.corrected or not AIUtil.canBackAtHeadland(self.vehicle) then
+            self:traceEntry('cannot lower: ' .. tostring(reason), true)
+            return false
+        end
+        self.cornerCheck:refreshSweep()
+        entry.maximum = self:entryAllowance()
+        local correction, blocker = CpSmartTurnEntry.correction(self.cornerCheck, entry, self.steeringLength)
+        if not correction then
+            self:traceEntry('no local path: ' .. (blocker and (blocker.reason or blocker.kind) or 'clearance'), true)
+            return false
+        end
+        if not s.recovery:reserveApproach('correction',correction.totalDistance) then return false end
+        self:traceEntry('local pull-ahead: ' .. tostring(reason), true)
+        entry.corrected, entry.best, entry.braking = true, nil, nil
+        self.entryLimit, self.cornerReversing, self.entryCorrection = nil, false, correction
+        self.ppc:setCourse(correction.course)
+        self.ppc:initialize(1)
+    end
+    s.alignmentWatch = nil
+    guard:reset()
+    return true
+end
+
+-- One bounded forward leg, with the same field, body and proximity guards
+-- as the rest of the turn. Never advance the main course cursor here.
+function CourseTurn:updateEntryCorrection()
+    local c, entry, s = self.entryCorrection, self.turnContext.smartEntry, self.driveStrategy
+    if s.frozen or s:isBeingHeld() then
+        c.started = g_time
+        return nil, nil, true, 0
+    end
+    local left = c.target - CpSmartTurnEntry.distance(self.vehicle, entry) - entry.shortening
+    local speed = math.abs(self.vehicle.lastSpeedReal or 0)*1000
+    c.braking = c.braking or self.entryLimit or left <= 0.1 + speed*0.25 + speed*speed/5
+    if g_time - c.started > 15000 or self.ppc:getCourse() ~= c.course or self.ppc:isReversing() then
+        self:requestWorkStartRealignment()
+    elseif not c.braking then
+        return nil, nil, true, math.min(2.5, self.settings.turnSpeed:getValue())
+    elseif AIUtil.isStopped(self.vehicle) then
+        self.entryCorrection, self.entryLimit = nil, nil
+        self.cornerReadyAt = g_time + 250
+        self.ppc:setCourse(self.turnCourse)
+        self.ppc:initializeForReversing(self.cornerCheck.legs.lastForward + 1)
+        -- canContinueCorner rechecks the actual hitch, clearance and full
+        -- reverse path before releasing the brake at this direction change.
+        s.alignmentWatch = nil
+    end
+    return nil, nil, true, 0
+end
+
+function CourseTurn:maintainEntryStop(entry, finalCheck)
+    local remaining = CpSmartTurnEntry.distance(self.vehicle, entry)
+    local fullDistance = entry.shortening + remaining
+    local lowering = self.workStartHandler.reverseLoweredAt ~= nil
+    local proximity = self.driveStrategy.proximityController
+    local sensor = proximity and proximity.lastContact
+    local speed = self.vehicle.lastSpeedReal
+    local speedFinite = type(speed) == 'number' and speed > -math.huge and speed < math.huge
+    local absSpeed = speedFinite and math.abs(speed) or nil
+    local maxAllowed = entry.approvedMaximum or entry.maximum or 0
+    local function reject(reason, detail)
+        local msg = detail and (reason .. ': ' .. detail) or reason
+        self:traceEntry('stop rejected (' .. msg .. ')', true)
+        return false, msg
+    end
+
+    -- Hard safety checks: never relaxed during stationary hold or lowering.
+    if sensor and sensor.stopped and type(sensor.time) == 'number' and
+            g_time - sensor.time <= 500 and not entry.confirmedHit then
+        return reject('unconfirmed sensor stop', string.format('dist=%.2f m age=%d ms',
+                sensor.distance or -1, g_time - sensor.time))
+    end
+    if not self.ppc:isReversing() then
+        return reject('left reverse')
+    end
+    if CpSmartTurnEntry.movingContact(self.driveStrategy) then
+        local guard = self.driveStrategy.recovery and self.driveStrategy.recovery.guard
+        local hit = guard and guard.hit
+        return reject('moving or invalid contact', hit and (hit.reason or hit.kind) or 'sensor/guard')
+    end
+
+    -- Standstill with bounded transient chassis-rock grace during hold/lowering.
+    -- Final handoff and WorkStartHandler:readyAfterReverse() still require true standstill.
+    local stopped = AIUtil.isStopped(self.vehicle)
+    if stopped then
+        entry.rockingSince = nil
+    else
+        if finalCheck then
+            return reject('not stopped at handoff',
+                    absSpeed and string.format('speed=%.2f km/h', absSpeed * 3600) or 'speed=unknown')
+        end
+        if not absSpeed then
+            return reject('not stopped', 'speed=unknown')
+        end
+        if absSpeed > CpSmartTurnEntry.settleMaxSpeed then
+            return reject('excessive speed', string.format('%.2f > %.2f km/h',
+                    absSpeed * 3600, CpSmartTurnEntry.settleMaxSpeed * 3600))
+        end
+        if not entry.rockingSince or g_time < entry.rockingSince then
+            entry.rockingSince = g_time
+        elseif g_time - entry.rockingSince > CpSmartTurnEntry.settleRockGraceMs then
+            return reject('sustained motion', string.format('%.2f km/h for %d ms',
+                    absSpeed * 3600, g_time - entry.rockingSince))
+        end
+    end
+
+    -- Bounded longitudinal displacement around the strictly approved stop.
+    if type(remaining) ~= 'number' or remaining ~= remaining or remaining <= -math.huge or remaining >= math.huge or
+            type(fullDistance) ~= 'number' or fullDistance ~= fullDistance or
+            type(maxAllowed) ~= 'number' or maxAllowed ~= maxAllowed then
+        return reject('invalid entry distance')
+    end
+    local drift = remaining - (entry.approvedRemaining or 0)
+    if not (math.abs(drift) <= CpSmartTurnEntry.settleMaxDrift) then
+        return reject('longitudinal drift', string.format('drift=%.3f m remaining=%.3f m', drift, remaining))
+    end
+    if not (fullDistance >= -CpSmartTurnEntry.settleDistance) then
+        return reject('backed past work line', string.format('full=%.3f m', fullDistance))
+    end
+    if not (math.abs(remaining) <= CpSmartTurnEntry.settleDistance) then
+        return reject('remaining out of bounds', string.format('remaining=%.3f m', remaining))
+    end
+    if not (fullDistance <= maxAllowed + CpSmartTurnEntry.settleLongitudinalMargin) then
+        return reject('shortening exceeded', string.format('full=%.3f m > max=%.3f+%.2f m',
+                fullDistance, maxAllowed, CpSmartTurnEntry.settleLongitudinalMargin))
+    end
+
+    -- Bounded alignment settle hysteresis (initial approval remains strict).
+    local alignErrors = {}
+    if not self.workStartHandler:isAligned(self:getLowerImplementNode(), true, alignErrors) then
+        return reject('alignment lost', string.format('tractor %.2f deg/%.3f m tool %.2f deg/%.3f m',
+                alignErrors.yaw or 0, alignErrors.x or 0, alignErrors.toolYaw or 0, alignErrors.toolX or 0))
+    end
+
+    -- Periodic (and final) full sweep + configuration check; also check live pose immediately if rocking.
+    if finalCheck or g_time - entry.checkedAt >= 150 then
+        entry.checkedAt = g_time
+        self.cornerCheck:refreshSweep()
+        if fullDistance > 0 then
+            if lowering then
+                -- Do not let mid-lowering entryAllowance() / fold-animation jitter
+                -- revoke a committed lower, while still rejecting genuine config/supply changes.
+                if entry.approvedSigReady and CpActiveWorkAreas and CpActiveWorkAreas.signature then
+                    local sig, sigReady = CpActiveWorkAreas.signature(self.vehicle, true)
+                    if not sigReady or sig ~= entry.approvedSignature or hasFoldedWorkTool(self.vehicle) then
+                        return reject('implement config changed', string.format('ready=%s', tostring(sigReady)))
+                    end
+                end
+            else
+                if entry.blockedExcess and entry.approvedSigReady and CpActiveWorkAreas and CpActiveWorkAreas.signature then
+                    local sig, sigReady = CpActiveWorkAreas.signature(self.vehicle, true)
+                    if not sigReady or sig ~= entry.approvedSignature or hasFoldedWorkTool(self.vehicle) then
+                        return reject('implement config changed', string.format('ready=%s', tostring(sigReady)))
+                    end
+                end
+                local liveMax = self:entryAllowance()
+                entry.maximum = liveMax
+                entry.approvedMaximum = liveMax + (entry.blockedExcess or 0)
+                maxAllowed = entry.approvedMaximum
+                if fullDistance > maxAllowed + CpSmartTurnEntry.settleLongitudinalMargin then
+                    return reject('allowance shrank before lower', string.format('full=%.3f m > max=%.3f+%.2f m',
+                            fullDistance, maxAllowed, CpSmartTurnEntry.settleLongitudinalMargin))
+                end
+            end
+        end
+        local pose = self.cornerCheck:currentPose()
+        if not pose then
+            return reject('pose unavailable')
+        end
+        local clear, hit = self.cornerCheck:checkPose(pose)
+        if not clear then
+            return reject('pose blocked', hit and string.format('%s/%s/%s',
+                    tostring(hit.kind), tostring(hit.reason or '-'), tostring(hit.part or '-')) or 'unknown')
+        end
+    elseif not stopped then
+        local pose = self.cornerCheck:currentPose()
+        if not pose then
+            return reject('pose unavailable while rocking')
+        end
+        local clear, hit = self.cornerCheck:checkPose(pose)
+        if not clear then
+            return reject('pose blocked while rocking', hit and string.format('%s/%s/%s',
+                    tostring(hit.kind), tostring(hit.reason or '-'), tostring(hit.part or '-')) or 'unknown')
+        end
+    end
     return true
 end
 
@@ -534,6 +1102,167 @@ function CourseTurn:getForwardSpeed()
         end
     end
     return AITurn.getForwardSpeed(self)
+end
+
+-- This is a different work start, not extra permission to shorten the
+-- original one. Only a complete generated field assignment can retain the
+-- skipped wedge for audit. Never cross a patch, bypass, corner or transfer.
+local function adjacentStart(turn,entry)
+    local tc,s,c = turn.turnContext,turn.driveStrategy,turn.fieldWorkCourse
+    local recovery,demand = s.recovery,s.demand
+    local reader = demand and demand.reader
+    if tc.arcReference or tc.backMarkerDistance >= 0 or turn.callbackFunction or recovery.plan or
+            not reader or not demand.audit or demand.patches or not s.fieldArcs or
+            not c.cpFieldGenerated or c.cpDemandScope or c.cpDemand or c:wasEditedByCourseEditor() or
+            (c:getName() or '') ~= '' or math.abs(c:getOffset()) > 0.2 then return end
+    if reader.kind ~= 'plow' and reader.kind ~= 'cultivator' and reader.kind ~= 'roller' and
+            reader.kind ~= 'weeder' and reader.kind ~= 'stonePicker' then return end
+    local origin,target = tc.turnEndWpIx,tc.turnEndWpIx+1
+    local prior = recovery.rejoin
+    if prior and (prior.ix ~= origin or prior.pending or prior.alternatives >= 4 or
+            prior.tried and prior.tried[target]) then return end
+    if target>=c:getNumberOfWaypoints() or not c:isHeadlandTurnAtIx(origin) or
+            not CpDemandPlanner.isWorkEdge(c,origin) or not CpDemandPlanner.isWorkEdge(c,target) or
+            c:isHeadlandTurnAtIx(target) or c:isTurnStartAtIx(target) then return end
+    local a,b,nextPoint = c:getWaypoint(origin), c:getWaypoint(target), c:getWaypoint(target+1)
+    for _, p in ipairs({a,b,nextPoint}) do
+        if p:getBoundaryId() ~= CourseGenerator.Headland.boundaryIdPrefix or
+                p.attributes:isIslandBypass() or p.attributes:isIslandHeadland() then return end
+    end
+    local distance = c:getDistanceBetweenWaypoints(origin,target)
+    if distance < 0.1 or distance > math.min(12,turn.workWidth+2) or b.dToNext < 0.5 then return end
+    -- Reconstruct the actual waypoint node, including steering offset.
+    -- Its two straight tangents must match the arc's outgoing orientation.
+    local node = s.turnNodes.cornerEntry or CpUtil.createNode('cornerEntry',0,0,0)
+    s.turnNodes.cornerEntry = node
+    c:setNodeToWaypoint(node,target)
+    local x,z,yaw = PathfinderUtil.getNodePositionAndDirection(node,0,-tc.frontMarkerDistance)
+    local dx,dz = x-entry.full.x,z-entry.full.z
+    local lateral = dx*math.cos(entry.yaw)-dz*math.sin(entry.yaw)
+    local along = dx*math.sin(entry.yaw)+dz*math.cos(entry.yaw)
+    if math.abs(lateral)>0.02 or along<=0 or along>2*turn.workWidth+2 or
+            math.cos(yaw-entry.yaw)<math.cos(math.rad(0.1)) then return end
+    local candidate = {node=node,targetIx=target,full={x=x,z=z},yaw=yaw,shortening=0,
+            maxForward=math.min(b.dToNext-0.3,turn.workWidth/2),changed=true}
+    candidate.maximum = turn:entryAllowance(candidate)
+    -- Never derive authority from the menu estimate or a vanished profile.
+    if not recovery.coverage:getWorkingProfile() then return end
+    return candidate
+end
+
+-- Try approving a bounded short-gap reverse stop at the current outgoing work
+-- start when a real fixed boundary/stationary obstacle sits slightly past the
+-- zero-gap allowance. Never relaxes safety, alignment, or gap accounting; the
+-- actual stop is re-verified at standstill and the uncovered strip is only
+-- committed in WAITING_FOR_LOWER.
+function CourseTurn:tryPlanBlockedEntry(hit, atSwitch)
+    local s, tc, check = self.driveStrategy, self.turnContext, self.cornerCheck
+    local entry = tc and tc.smartEntry
+    local coverage = s and s.recovery and s.recovery.coverage
+    local function rejectBlocked(reason)
+        if s and s.debug and tc then
+            s:debug('Corner %d: bounded blocked reverse rejected (%s)', tc.turnEndWpIx or -1, tostring(reason))
+        end
+        return false, hit
+    end
+    if not entry or entry.targetIx or not finite(entry.required) or not finite(entry.maximum) or
+            not hit or (hit.kind ~= 'boundary' and hit.kind ~= 'stationary') or
+            not coverage or not coverage.planBlockedStart or
+            self.callbackFunction or s.recovery.plan or
+            CpSmartTurnEntry.movingContact(s) or not AIUtil.canBackAtHeadland(self.vehicle) or
+            not self.workStartHandler or not self.workStartHandler.requireAlignment or
+            (self.workStartHandler.nObjectsToLower or 0) == 0 or
+            math.abs(self.workStartHandler.xOffset or 0) > 0.2 then
+        return rejectBlocked('precondition')
+    end
+    local maxExcess = CpSmartTurnEntry.maxBlockedExcess(self.workWidth, entryWorkDepth(tc))
+    local requiredExcess = entry.required - entry.maximum
+    if not finite(maxExcess) or maxExcess <= 0 or requiredExcess <= 0 or requiredExcess > maxExcess then
+        return rejectBlocked(string.format('excess %.3f > %.3f', requiredExcess or -1, maxExcess or -1))
+    end
+    local pose = atSwitch and check:currentPose() or check.pullPose
+    if not pose then return rejectBlocked('missing pose') end
+    local originIx = tc.turnEndWpIx
+    local maxIx
+    local patches = s.demand and s.demand.patchByIx
+    if patches then
+        local patch = patches[originIx]
+        if not patch then return rejectBlocked('outside patch') end
+        maxIx = patch.lastIx
+    end
+    local lowerNode = self:getLowerImplementNode()
+    local selected, selectHit = check:selectEntryWithin(pose, entry, entry.maximum + maxExcess)
+    if not selected then
+        if s and s.debug and tc then
+            s:debug('Corner %d: bounded blocked reverse rejected (selectEntryWithin: %s/%s)',
+                    tc.turnEndWpIx or -1, tostring(selectHit and selectHit.kind), tostring(selectHit and selectHit.reason))
+        end
+        return false, selectHit or hit
+    end
+    local plannedExcess = math.max(0, selected - entry.maximum)
+    if plannedExcess > maxExcess + 1e-6 then
+        return rejectBlocked(string.format('selected excess %.3f > %.3f', plannedExcess, maxExcess))
+    end
+    if plannedExcess > 0 then
+        local plan, planReason = coverage:planBlockedStart(originIx, lowerNode, entry.yaw,
+                tc.frontMarkerDistance, selected, entry.maximum, self.workWidth, maxIx)
+        if not plan then
+            return rejectBlocked('planBlockedStart: ' .. tostring(planReason))
+        end
+    end
+    entry.selected = selected
+    entry.plannedBlockedExcess = plannedExcess > 0 and plannedExcess or nil
+    entry.plannedBlockedHit = plannedExcess > 0 and hit or nil
+    entry.changed = true
+    if plannedExcess > 0 then
+        s:info('Corner %d: accepting bounded blocked reverse at %.3f m (+%.3f m over %.3f m zero-gap limit due to %s); uncovered strip will be registered on lower',
+                tc.turnEndWpIx, selected, plannedExcess, entry.maximum, tostring(hit.reason or hit.kind))
+    end
+    return true
+end
+
+-- A failure on the final reverse cannot be cured by backing farther on
+-- the incoming line. Keep the verified arc and try a bounded extra pull,
+-- then a bounded short-gap stop on the original work start, then one
+-- separately measured start on the same outgoing work line.
+function CourseTurn:tryAlternateExit(hit,atSwitch)
+    local s,tc,check = self.driveStrategy,self.turnContext,self.cornerCheck
+    local entry = tc.smartEntry
+    if not entry or entry.targetIx or not entry.required or (not atSwitch and not check.pullPose) or not self.entryManeuver or
+            not hit or (hit.kind ~= 'boundary' and hit.kind ~= 'stationary') or
+            not s.recovery or CpSmartTurnEntry.movingContact(s) or not AIUtil.canBackAtHeadland(self.vehicle) then
+        return false,hit
+    end
+    local plan = tc.cpCornerPlan
+    s:info('Corner %d: reverse needs %.3f m shortening, live limit %.3f m, preflight %.3f m, ' ..
+            'contact %s at %s/%s, field %s, fruit %s stage %s',tc.turnEndWpIx,
+            entry.required,entry.maximum,plan and plan.shortening or -1,tostring(hit.reason or hit.kind),
+            tostring(hit.x),tostring(hit.z),tostring(hit.field),tostring(hit.fruit),tostring(hit.growth))
+    if not atSwitch and self.steeringLength>0 and check.geometry.tool and not entry.extension then
+        local extra = math.max(2.5,math.min(5,self.steeringLength/3))
+        local savedRequired,savedSelected = entry.required,entry.selected
+        local longer,blocker = check:extendExit(entry,extra)
+        if longer and s.recovery:reserveApproach('extension',2*extra) then
+            entry.extension,entry.changed = extra,true
+            entry.plannedBlockedExcess,entry.plannedBlockedHit = nil,nil
+            s:info('Corner %d: verified %.2f m longer pull before reversing',tc.turnEndWpIx,extra)
+            return true
+        end
+        entry.required,entry.selected = savedRequired,savedSelected
+        if blocker and blocker.kind=='moving' then return false,blocker end
+    end
+    local planned,planHit = self:tryPlanBlockedEntry(hit,atSwitch)
+    if planned then return true end
+    if planHit and planHit.kind=='moving' then return false,planHit end
+    local candidate = adjacentStart(self,entry)
+    if not candidate then return false,hit end
+    local pose = check.pullPose
+    if atSwitch then pose = check:currentPose() end
+    if not pose or not check:selectEntry(pose,candidate) then return false,check.lastEntryHit or hit end
+    tc.smartEntry,check.legs.entry = candidate,candidate
+    s:info('Corner %d: verified reverse to next work start %d, skipped strip pending confirmation',
+            tc.turnEndWpIx,candidate.targetIx)
+    return true
 end
 
 -- this turn starts when the vehicle reached the point where the implements are raised.
@@ -583,10 +1312,28 @@ function CourseTurn:startTurn()
                 return
             end
             self.driveStrategy:setMaxSpeed(0)
-            self.cornerCheck = CpHeadlandTurnCheck(self.vehicle, self.driveStrategy:isTurnOnFieldActive())
-            local legs = self:generateCalculatedTurn()
-            if not self.turnCourse or not self.cornerCheck:canFollow(self.turnCourse, legs) then
-                self:debug('Not enough room for headland turn, plan a forward approach')
+            self.cornerCheck = CpHeadlandTurnCheck(self.vehicle, self.driveStrategy:isTurnOnFieldActive(), self.driveStrategy)
+            self:prepareSmartEntry()
+            local legs = self:generateCalculatedTurn(false)
+            local clear, stage, hit = self.cornerCheck:canFollow(self.turnCourse, legs)
+            if not clear and stage == 'pull ahead' and self.steeringLength > 0 and
+                    not self.settings.loopTurnsOnHeadland:getValue() then
+                -- If extra forward straightening room hits a tight boundary/obstacle,
+                -- fall back cleanly to the compact 2*steeringLength pull-ahead.
+                legs = self:generateCalculatedTurn(true)
+                clear, stage, hit = self.cornerCheck:canFollow(self.turnCourse, legs)
+            end
+            if not clear and stage == 'entry reverse' then clear,hit = self:tryAlternateExit(hit) end
+            if not clear then
+                self.driveStrategy:info('Headland turn at %d rejected at %s: %s (%s, part %s, node %s)',
+                        self.turnContext.turnEndWpIx, stage, hit and hit.kind or 'unknown',
+                        hit and hit.reason or 'contact', hit and hit.part or '-', tostring(hit and hit.node))
+                local recovery = self.driveStrategy.recovery
+                if recovery and recovery:recoverRejectedCorner(self, stage, hit) then return end
+                self:requestWorkStartRealignment()
+                return
+            end
+            if not self:applyEntrySelection(false) then
                 self:requestWorkStartRealignment()
                 return
             end
@@ -636,7 +1383,7 @@ function CourseTurn:isForwardOnly()
 end
 
 function CourseTurn:getCourse()
-    return self.turnCourse
+    return self.entryCorrection and self.entryCorrection.course or self.turnCourse
 end
 
 function CourseTurn:turn()
@@ -660,18 +1407,84 @@ end
 
 ---@return boolean true if it is ok the continue driving, false when the vehicle should stop
 function CourseTurn:endTurn(dt)
+    local entry = self.turnContext.smartEntry
+    if entry and (self.driveStrategy.frozen or self.driveStrategy:isBeingHeld()) then
+        entry.best, entry.braking, entry.rockingSince = nil, nil, nil
+        return false
+    end
+    if entry and (not self.ppc:isReversing() or not CpVehicleSettings.isSmartLower(self.settings)) then
+        self:requestWorkStartRealignment(not self.ppc:isReversing() and 'left reverse' or 'smart lower disabled')
+        return false
+    end
+    if entry and self.ppc:isReversing() and not entry.stopped then
+        local remaining = CpSmartTurnEntry.distance(self.vehicle, entry)
+        local speed = math.abs(self.vehicle.lastSpeedReal or 0) * 1000
+        local braking = speed * 0.25 + speed * speed / 5
+        -- Progress here is a tractor displacement, not a PPC waypoint on
+        -- the rear tracking extension and not the commanded speed.
+        if not entry.best or remaining < entry.best - 0.03 then
+            entry.best, entry.progressAt = remaining, g_time
+        end
+        self:traceEntry('reverse')
+        if remaining > 0 and not self.entryLimit then
+            local reverseLimit = self:getReverseSpeed()
+            local approachSpeed = math.max(1, (math.sqrt(0.33 * 0.33 + 2.2 * remaining) - 0.33) * 3.6)
+            self.driveStrategy:setMaxSpeed(math.min(reverseLimit, approachSpeed))
+            -- Prefer the full entry while still advancing. A small positive
+            -- residual after braking is only a cue to evaluate the pose.
+            local close = remaining <= 0.2 and entry.shortening + remaining <= entry.maximum
+            -- Finish an already requested brake instead of immediately
+            -- giving the engine another 1 km/h command at near-zero speed.
+            entry.braking = close and (entry.braking or (remaining <= braking and speed >= 0.2))
+            local wait = close and 750 or 2500
+            if not entry.braking and (remaining > CpSmartTurnEntry.obstacleMargin or g_time - entry.progressAt < wait) then
+                return remaining > braking or speed < 0.2
+            end
+        end
+        if not AIUtil.isStopped(self.vehicle) then return false end
+        -- The motion guard owns its contact timer. Never bypass a moving
+        -- obstruction or the delay used to classify a stationary obstacle.
+        if self.driveStrategy.recovery.guard.blockedSince or CpSmartTurnEntry.movingContact(self.driveStrategy) then
+            return false
+        end
+        if not self:tryRecoverSmartEntry(remaining <= 0 and 'target' or 'stalled') then
+            self:requestWorkStartRealignment()
+        end
+        return false
+    end
+    if entry and entry.stopped then
+        self:traceEntry('waiting for implements')
+        local ok, reason = self:maintainEntryStop(entry)
+        if not ok then
+            self:requestWorkStartRealignment(reason)
+            return false
+        end
+    end
     -- keep driving on the turn course until we need to lower our implements
     local dz, missedStart = self.workStartHandler:lowerImplementsAsNeeded(self:getLowerImplementNode(), self.ppc:isReversing())
     if missedStart then
-        self:requestWorkStartRealignment()
+        if entry and entry.stopped then
+            self:traceEntry('lower rejected (' .. tostring(self.workStartHandler.lastMissReason or 'missed start') .. ')', true)
+        end
+        self:requestWorkStartRealignment(self.workStartHandler.lastMissReason)
         return false
     end
+    if self.workStartHandler.waitForStop then return false end
 
     if self.workStartHandler:allLowered() and self:isReadyToResumeFieldwork() then
         if self.ppc:isReversing() then
+            if not self.workStartHandler:readyAfterReverse() then return false end
+            if entry then
+                local ok, reason = self:maintainEntryStop(entry, true)
+                if not ok then
+                    self:requestWorkStartRealignment(reason)
+                    return false
+                end
+            end
             self:debug('Turn ending in reverse')
             -- when ending a turn in reverse, don't drive the rest of the course, switch right back to fieldwork
             self:resumeFieldworkAfterTurn(self.turnContext.turnEndWpIx)
+            return false
         else
             -- implements already lowering, making sure we check if they are lowered, the faster we go, the earlier,
             -- for those people who set insanely high turn speeds...
@@ -689,7 +1502,7 @@ function CourseTurn:endTurn(dt)
             end
         end
     end
-    return true
+    return not (entry and entry.stopped)
 end
 
 function CourseTurn:onWaypointChange(ix)
@@ -723,6 +1536,9 @@ end
 --- change direction as soon as the implement is aligned.
 --- So check that here and force a direction change when possible.
 function CourseTurn:changeDirectionWhenAligned()
+    -- Do not discard the pull-ahead that made a tight entry possible.
+    local entry = self.turnContext.smartEntry
+    if entry and (entry.extension or entry.targetIx or entry.shortening > 0 or entry.plannedBlockedExcess) then return end
     if self.ppc:getLastPassedWaypointIx() and
             TurnManeuver.hasTurnControl(self.turnCourse, self.ppc:getLastPassedWaypointIx(),
                     TurnManeuver.CHANGE_DIRECTION_WHEN_ALIGNED) then
@@ -765,7 +1581,7 @@ function CourseTurn:changeToFwdWhenWaypointReached()
     end
 end
 
-function CourseTurn:generateCalculatedTurn()
+function CourseTurn:generateCalculatedTurn(compactPullAhead)
     local turnManeuver
     if self.turnContext:isHeadlandCorner() then
         self:debug('This is a headland turn')
@@ -777,7 +1593,8 @@ function CourseTurn:generateCalculatedTurn()
             self.enableTightTurnOffset = true
         else
             turnManeuver = HeadlandCornerTurnManeuver(self.vehicle, self.turnContext, self.vehicle:getAIDirectionNode(),
-                    self.turningRadius, self.workWidth, self.reversingImplement, self.steeringLength)
+                    self.turningRadius, self.workWidth, self.reversingImplement, self.steeringLength, compactPullAhead)
+            self.entryManeuver = turnManeuver
             -- adjust turn course for tight turns only for headland corners by default
             self.forceTightTurnOffset = self.steeringLength > 0
         end
@@ -1112,6 +1929,12 @@ end
 
 --- Implements the usual getDriveData() interface, only ever sets the maximum speed though
 function StartRowOnly:getDriveData()
+    if self.workStartHandler.reverseLoweredAt then
+        if self.workStartHandler:readyAfterReverse() then
+            self:resumeFieldworkAfterTurn(self.turnContext.turnEndWpIx)
+        end
+        return nil, nil, nil, 0
+    end
     if self.state == self.states.DRIVING_TO_ROW then
         if TurnManeuver.hasTurnControl(self.turnCourse, self.turnCourse:getCurrentWaypointIx(),
                 TurnManeuver.LOWER_IMPLEMENT_AT_TURN_END) then
@@ -1120,8 +1943,11 @@ function StartRowOnly:getDriveData()
         end
     elseif self.state == self.states.APPROACHING_ROW then
         local _, missedStart = self.workStartHandler:lowerImplementsAsNeeded(self:getLowerImplementNode(), self.ppc:isReversing())
+        if self.workStartHandler.waitForStop or self.workStartHandler.reverseLoweredAt then
+            return nil, nil, nil, 0
+        end
         if missedStart then
-            self:requestWorkStartRealignment()
+            self:requestWorkStartRealignment(self.workStartHandler.lastMissReason)
             return nil, nil, nil, 0
         end
         if self.workStartHandler:allLowered() then
@@ -1137,7 +1963,7 @@ function StartRowOnly:getDriveData()
     elseif self.state == self.states.IMPLEMENTS_LOWERING then
         local dz, missedStart = self.workStartHandler:lowerImplementsAsNeeded(self:getLowerImplementNode(), self.ppc:isReversing())
         if missedStart then
-            self:requestWorkStartRealignment()
+            self:requestWorkStartRealignment(self.workStartHandler.lastMissReason)
             return nil, nil, nil, 0
         end
         -- implements already lowering, making sure we check if they are lowered, the faster we go, the earlier,

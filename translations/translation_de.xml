@@ -39,10 +39,11 @@
     <text name="CP_fieldWorkJobParameters_parkPosition_title" text="Parkposition:"/>
     <text name="CP_fieldWorkJobParameters_subTitle_startAt" text="Start am:"/>
     <text name="CP_fieldWorkJobParameters_startAt_title" text="Start am:"/>
-    <text name="CP_fieldWorkJobParameters_startAt_tooltip" text="Wo die Arbeit gestartet wird."/>
+    <text name="CP_fieldWorkJobParameters_startAt_tooltip" text="Startpunkt wählen. Nach dem Laden „Intelligent fortsetzen“ starten, um den ursprünglichen Bereich zu prüfen und offene Abschnitte und Fehlstellen zu bearbeiten. Ein neuer Kurs ist nicht nötig."/>
     <text name="CP_fieldWorkJobParameters_startAt_nearest" text="Nahester Wegpunkt"/>
     <text name="CP_fieldWorkJobParameters_startAt_first" text="Erster Wegpunkt"/>
-    <text name="CP_fieldWorkJobParameters_startAt_last" text="Letzter Wegpunkt"/>
+    <text name="CP_fieldWorkJobParameters_startAt_last" text="Zuletzt bearbeiteter Wegpunkt"/>
+    <text name="CP_fieldWorkJobParameters_startAt_smartResume" text="Intelligent fortsetzen"/>
     <text name="CP_fieldWorkJobParameters_startAt_bunkerSilo" text="Bunkersilo-Modus"/>
     <text name="CP_fieldWorkJobParameters_startAt_siloLoader" text="Silo laden"/>
     <text name="CP_fieldWorkJobParameters_startAt_unload" text="Drescher entladen"/>
@@ -119,6 +120,87 @@
     <text name="CP_ai_messageError" text="Helfer %s hat die Arbeit gestoppt - Kurs verlassen!"/>
     <text name="CP_ai_messageErrorWrongBaleWrapType" text="Helfer %s hat die Arbeit gestoppt - Keinen Ballen des gewählten Typs gefunden!"/>
     <text name="CP_ai_messageErrorNoPathFound" text="Helfer %s hat die Arbeit gestoppt - Keinen Weg gefunden!"/>
+    <text name="CP_ai_messageWorkIncomplete" text="Helfer %s hat gestoppt. Bitte die verbleibenden Fehlstellen am Feldrand prüfen."/>
+    <text name="CP_coverage_show" text="Abdeckung anzeigen"/>
+    <text name="CP_coverage_hide" text="Abdeckung ausblenden"/>
+    <text name="CP_coverage_legend" text="Vorschau · Rasterzellen"/>
+    <text name="CP_coverage_drawing" text="Vorschau wird vorbereitet…"/>
+    <text name="CP_coverage_covered" text="Voraussichtlich bearbeitet"/>
+    <text name="CP_coverage_overlap" text="Überlappung"/>
+    <text name="CP_coverage_missed" text="Fehlstelle"/>
+    <text name="CP_coverage_blocked" text="Gesperrt / Hindernis"/>
+    <text name="CP_coverage_unknown" text="Feldzustand ungeklärt"/>
+    <text name="CP_coverage_reason_crop" text="Geschützte Kultur"/>
+    <text name="CP_coverage_reason_permission" text="Keine Arbeitsberechtigung"/>
+    <text name="CP_coverage_reason_obstacle" text="Hindernis im Arbeitsbereich"/>
+    <text name="CP_coverage_noDemand" text="Keine Arbeit in diesem Bereich nötig"/>
+    <text name="CP_coverage_cropProtected" text="Diese Arbeit würde eine geschützte Kultur beeinträchtigen. Wachstumsstufe und Gerät prüfen."/>
+    <text name="CP_fieldwork_unverified" text="Arbeit angehalten. Gerät, Zugriffsrechte oder Freiraum konnten nicht geprüft werden. Gespann und Feld prüfen."/>
+    <text name="CP_fieldwork_noAccess" text="Arbeit angehalten. Diesem Hof fehlt die Berechtigung für diese Arbeit. Landrechte und Aufträge prüfen."/>
+    <text name="CP_coverage_reason_budget" text="Planungslimit erreicht"/>
+    <text name="CP_coverage_reason_blocked" text="Sicherheit oder Zugriff begrenzt"/>
+    <text name="CP_coverage_reason_unsupported" text="Gerät für Nacharbeit ungeeignet"/>
+    <text name="CP_coverage_reason_unknown" text="Feld- oder Gerätedaten fehlen"/>
+    <text name="CP_coverage_reason_restricted" text="Nur im gewählten Teilbereich"/>
+    <text name="CP_coverage_unreachable" text="Keine sichere Nacharbeit"/>
+    <text name="CP_coverage_course" text="Kurs und Nacharbeit"/>
+    <text name="CP_coverage_review" text="Restflächen im Betrieb prüfen"/>
+    <text name="CP_coverage_estimate" text="Prognose vor der Feldprüfung"/>
+    <text name="CP_coverage_overview" text="Übersicht · Für Details zoomen"/>
+    <text name="CP_coverage_missing" text="Für diesen Kurs gibt es keine gültige Vorschau. Den Kurs mit den aktuellen Geräten und Einstellungen neu berechnen."/>
+    <text name="CP_coverage_partial" text="Die Vorschau zeigt Fehlstellen oder ungeklärte Bereiche. Nach Arbeitsbeginn wird der Feldzustand geprüft. Ist keine sichere Nacharbeit möglich, bleibt der Hinweis bestehen."/>
+    <text name="CP_coverage_progress" text="Voraussichtliche Abdeckung wird geprüft (%d%%). Mit Zurück abbrechen."/>
+    <text name="CP_coverage_cancelled" text="Abdeckungsprüfung abgebrochen."/>
+    <text name="CP_coverage_timeout" text="Die Kursberechnung hat zu lange gedauert. Prüfung abgebrochen. Feldgrenze und Geräteeinstellungen prüfen."/>
+    <text name="CP_coverage_incomplete" text="Teile des ursprünglichen Arbeitsbereichs sind noch ungeklärt. Eine sichere Nacharbeit ist nicht möglich. Feld und Gerät prüfen."/>
+    <text name="CP_coverage_folded" text="Gerät eingeklappt. Abdeckung nach dem Ausklappen erneut prüfen."/>
+    <text name="CP_coverage_reference" text="Gerät eingeklappt. Die Vorschau nutzt die letzte Messung im ausgeklappten Zustand."/>
+    <text name="CP_coverage_refresh" text="Gerät geändert. Abdeckung wird neu berechnet."/>
+    <text name="CP_coverage_reason_folded" text="Zur Prüfung ausklappen"/>
+    <text name="CP_coverage_reason_reference" text="Letzte ausgeklappte Messung"/>
+    <text name="CP_route_island" text="Bei Wegpunkt %d könnte das Gespann eine Insel überfahren. Kurs vor dem Start prüfen."/>
+    <text name="CP_route_obstacle" text="Ein festes Hindernis liegt im Fahrbereich bei Wegpunkt %d. Kurs vor dem Start prüfen."/>
+    <text name="CP_route_review" text="Platz zum Wenden bei Wegpunkt %d ist noch unklar. Der Helfer prüft vor Ort erneut."/>
+    <text name="CP_coverage_unavailable" text="Arbeitsflächen des Geräts oder Feldgrenzen sind unklar. Die Vorschau zeigt ungeklärte Bereiche oder ist nicht verfügbar. Die Bearbeitung ist nicht bestätigt."/>
+    <text name="CP_coverage_makeup_start" text="Automatische Nacharbeit im geprüften Bereich %d."/>
+    <text name="CP_demand_checking" text="Arbeitsbedarf wird geprüft. Mit Zurück abbrechen."/>
+    <text name="CP_demand_progress" text="Arbeitsbedarf wird geprüft (%d%%). Mit Zurück abbrechen."/>
+    <text name="CP_demand_cancelled" text="Prüfung des Arbeitsbedarfs abgebrochen."/>
+    <text name="CP_demand_unsupported" text="Für dieses Gerät oder diesen Arbeitsgang lässt sich der Bedarf nicht ermitteln. Es wurde nicht auf das gesamte Feld umgestellt."/>
+    <text name="CP_demand_precision" text="Mit Precision Farming lässt sich der Bedarf für diesen Arbeitsgang nicht zuverlässig prüfen. Es wurde nicht auf das gesamte Feld umgestellt."/>
+    <text name="CP_demand_material" text="Material und Fülltyp des Geräts prüfen und erneut scannen."/>
+    <text name="CP_demand_unknown" text="Der Arbeitsbedarf konnte nicht sicher ermittelt werden. Der Arbeitsbereich wurde nicht erweitert."/>
+    <text name="CP_demand_changed" text="Feld, Gespann oder Einstellungen haben sich geändert. Bitte erneut scannen."/>
+    <text name="CP_demand_blocked" text="Sicheres Arbeiten ist nicht möglich. Feldzugang, Wachstumsstufe, Gerätemodus und Platz prüfen."/>
+    <text name="CP_demand_empty" text="Im gewählten Bereich wurde kein Bedarf für diesen Arbeitsgang festgestellt."/>
+    <text name="CP_demand_invalid" text="Ungültige Feld- oder Gerätedaten. Für die gewählte Arbeit kann kein Kurs erstellt werden."/>
+    <text name="CP_demand_noHistory" text="Für dieses Feld und Gespann gibt es weder in der Sitzung noch im Spielstand einen passenden Eintrag. Die Nacharbeit bleibt auf erfasste Flächen beschränkt."/>
+    <text name="CP_resume_missing" text="Kein nutzbarer Fortschritt gefunden oder der ursprüngliche Kurs wurde ersetzt. Fahrzeug und Kurs prüfen."/>
+    <text name="CP_resume_incompatible" text="Arbeitsgang, Feld oder Gespann passen nicht zum ursprünglichen Auftrag. Fortsetzung gestoppt, Fortschritt bleibt gespeichert."/>
+    <text name="CP_resume_uncertain" text="Feldzustand geändert oder Teile des Feldes nicht sicher prüfbar. Fortsetzung gestoppt, Fortschritt bleibt gespeichert. Feld prüfen."/>
+    <text name="CP_resume_empty" text="Der ursprüngliche Arbeitsbereich wurde geprüft. Es steht keine Arbeit mehr an."/>
+    <text name="CP_resume_checking" text="Offene Abschnitte und Fehlstellen werden geprüft. Zum Abbrechen den Helfer entlassen."/>
+    <text name="CP_resume_partial" text="Nur sicher bearbeitbare Abschnitte werden fortgesetzt. Übrige Flächen bleiben gespeichert. Feld und Gerät prüfen."/>
+    <text name="CP_resume_cancelled" text="Fortsetzung nicht gestartet. „Intelligent fortsetzen“ als Startpunkt wählen und den Helfer einstellen."/>
+    <text name="CP_resume_timeout" text="Zeitlimit für die Prüfung erreicht. Der Fortschritt bleibt gespeichert. Feld und Gespann prüfen und erneut versuchen."/>
+    <text name="CP_demand_tooLarge" text="Der Arbeitsbereich überschreitet die Prüfgrenze. Bitte eine kleinere Fläche wählen."/>
+    <text name="CP_demand_incomplete" text="Die Bearbeitung konnte nicht überall bestätigt werden. Feld prüfen und erneut scannen."/>
+    <text name="CP_demand_multiplayer" text="Dieser Arbeitsumfang ist im aktuellen Mehrspielermodus nicht verfügbar. Es wurde nicht auf das gesamte Feld umgestellt."/>
+    <text name="CP_demand_special" text="Dieser Kurstyp unterstützt weder bedarfsgerechte Arbeit noch Nacharbeit. Es wurde nicht auf das gesamte Feld umgestellt."/>
+    <text name="CP_demand_rescan" text="Feld mit dem aktuellen Gespann erneut scannen und einen Kurs erstellen."/>
+    <text name="CP_demand_partial" text="Nur geeignete Abschnitte geladen. Feld und Gerät prüfen und ausgeschlossene Bereiche erneut scannen."/>
+    <text name="CP_demand_makeupFailed" text="Für die verbleibenden Flächen konnte kein sicherer Nacharbeitskurs erstellt werden. Feld und Gespann prüfen."/>
+    <text name="CP_demand_invalidCourse" text="Der aktuelle Kurs passt nicht zum gewählten Arbeitsbereich. Bitte einen neuen Kurs erstellen."/>
+    <text name="CP_demand_conditionsChanged" text="Helfer %s hat wegen geänderter Arbeitsbedingungen angehalten. Bitte erneut scannen."/>
+    <text name="CP_demand_remaining" text="Helfer %s hat angehalten. Einige Flächen sind noch offen oder ungeprüft. Feld prüfen und erneut scannen."/>
+    <text name="CP_demand_completed" text="Helfer %s hat bestätigt, dass im gewählten Bereich keine Arbeit mehr ansteht."/>
+    <text name="CP_fieldwork_route_clearance_warning" text="Wenig Platz bei Wegpunkt %d. Die Durchfahrt wird vor Ort erneut geprüft."/>
+    <text name="CP_fieldwork_unfinished" text="Bearbeitung von %d Abschnitten nicht bestätigt. Bitte vor der Weiterfahrt prüfen."/>
+    <text name="CP_fieldwork_makeup_start" text="Nacharbeit bei Wegpunkt %d wird geplant."/>
+    <text name="CP_fieldwork_makeup_done" text="Die Arbeitsgeräte haben alle erfassten Fehlstellen überfahren."/>
+    <text name="CP_fieldwork_finish_blocked" text="Hindernis am Arbeitsende bei Wegpunkt %d. Geräte werden angehoben und die Fahrt wird neu geplant."/>
+    <text name="CP_fieldwork_boundary_unsafe" text="Keine sichere Anfahrt am Feldrand bestätigt. Arbeit gestoppt, Fortschritt bleibt erhalten. Feldrand auf Hindernisse prüfen."/>
+    <text name="CP_fieldwork_corner_incomplete" text="Arbeit gestoppt. Am äußeren Kurvenrand müssen noch Flächen überprüft werden."/>
     <text name="CP_ai_messageErrorGroundUnloadNotSupported" text="Helfer %s hat die Arbeit gestoppt - Abladen auf dem Boden nicht möglich!"/>
     <text name="CP_ai_messageErrorCutterNotSupported" text="Helfer %s hat die Arbeit gestoppt - Ankuppeln des Schneidwerks nicht möglich!"/>
     <text name="CP_ai_messageErrorAutomaticCutterAttachNotActive" text="Helfer %s hat die Arbeit gestoppt - Schneidwerk automatisch ankuppeln deaktiviert!"/>
@@ -195,15 +277,20 @@
     <text name="CP_vehicle_setting_returnToStart_title" text="Zum Startpunkt zurückfahren"/>
     <text name="CP_vehicle_setting_returnToStart_tooltip" text="Fährt nach erledigter Arbeit zum Startpunkt zurück."/>
     <text name="CP_vehicle_setting_raiseImplementLate_title" text="Gerät anheben"/>
-    <text name="CP_vehicle_setting_raiseImplementLate_tooltip" text="Geräte früh oder spät anheben."/>
+    <text name="CP_vehicle_setting_raiseImplementLate_tooltip" text="Intelligent berücksichtigt Flächenabdeckung und Platz zum Wenden. Früh nutzt die Vorderkante des Arbeitsbereichs, spät die Hinterkante. Kollisionsprüfung und sicheres Anhalten bleiben aktiv."/>
+    <text name="CP_vehicle_setting_raiseImplementLate_smart" text="Intelligent"/>
     <text name="CP_vehicle_setting_raiseImplementLate_early" text="früh"/>
     <text name="CP_vehicle_setting_raiseImplementLate_late" text="spät"/>
     <text name="CP_vehicle_setting_lowerImplementEarly_title" text="Gerät absenken"/>
-    <text name="CP_vehicle_setting_lowerImplementEarly_tooltip" text="Geräte früh oder spät absenken."/>
+    <text name="CP_vehicle_setting_lowerImplementEarly_tooltip" text="Intelligent berücksichtigt Anfahrt und Absenkzeit. Früh nutzt die Vorderkante des Arbeitsbereichs, spät die Hinterkante. Alle Modi beachten Ausrichtung, Kollisionsprüfung und sicheres Anhalten."/>
+    <text name="CP_vehicle_setting_lowerImplementEarly_smart" text="Intelligent"/>
     <text name="CP_vehicle_setting_lowerImplementEarly_early" text="früh"/>
     <text name="CP_vehicle_setting_lowerImplementEarly_late" text="spät"/>
-    <text name="CP_vehicle_setting_turnOnField_title" text="Wenden auf dem Feld"/>
-    <text name="CP_vehicle_setting_turnOnField_tooltip" text="Versucht beim Wendemanöver auf dem Feld zu bleiben. Nicht mit allen Geräten möglich. Wenn ausgeschaltet, wird das Gerät nicht rückwärts fahren."/>
+    <text name="CP_vehicle_setting_turnOnField_title" text="Wendegrenze"/>
+    <text name="CP_vehicle_setting_turnOnField_tooltip" text="Intelligent wendet möglichst auf dem Feld. Nur bei geprüftem Freiraum darf das Gespann kurz über den Rand ausschwenken. Kollisionsschutz und Arbeitsbereich bleiben in allen Modi erhalten."/>
+    <text name="CP_vehicle_setting_turnOnField_smart" text="Intelligent (empfohlen)"/>
+    <text name="CP_vehicle_setting_turnOnField_strict" text="Nur auf dem Feld"/>
+    <text name="CP_vehicle_setting_turnOnField_outside" text="Auch außerhalb"/>
     <text name="CP_vehicle_setting_restartCourseAtEnd_title" text="Kurs am Ende neu starten"/>
     <text name="CP_vehicle_setting_restartCourseAtEnd_tooltip" text="Startet den Feldkurs am ersten Wegpunkt erneut."/>
     <text name="CP_vehicle_setting_avoidFruit_title" text="Fruchtumfahrung"/>
@@ -294,6 +381,11 @@
     <text name="CP_vehicle_courseGeneratorSetting_subTitle_headland" text="Einstellungen Vorgewende"/>
     <text name="CP_vehicle_courseGeneratorSetting_subTitle_center" text="Einstellungen Mitte"/>
     <text name="CP_vehicle_courseGeneratorSetting_subTitle_island" text="Einstellungen Insel"/>
+    <text name="CP_vehicle_courseGeneratorSetting_workScope_title" text="Arbeitsbereich"/>
+    <text name="CP_vehicle_courseGeneratorSetting_workScope_tooltip" text="Den ganzen Kurs bearbeiten oder Abschnitte nach Feldzustand und Gerät auswählen. Nacharbeit prüft mögliche Fehlstellen des letzten Auftrags dieses Fahrzeugs, auch anhand überprüfter Daten aus dem Spielstand."/>
+    <text name="CP_vehicle_courseGeneratorSetting_workScope_full" text="Gesamtes Feld"/>
+    <text name="CP_vehicle_courseGeneratorSetting_workScope_demand" text="Nach Bedarf"/>
+    <text name="CP_vehicle_courseGeneratorSetting_workScope_makeup" text="Nur Nacharbeit"/>
     <text name="CP_vehicle_courseGeneratorSetting_workWidth_title" text="Arbeitsbreite"/>
     <text name="CP_vehicle_courseGeneratorSetting_workWidth_tooltip" text="Arbeitsbreite. Wert: 0 - 55"/>
     <text name="CP_vehicle_courseGeneratorSetting_autoHeadlandCount_title" text="Vorgewende berechnen"/>

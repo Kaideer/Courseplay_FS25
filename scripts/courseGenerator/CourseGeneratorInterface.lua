@@ -20,6 +20,7 @@ function CourseGeneratorInterface:startGenerationWithDetection(startPosition, ve
     self.startPosition = startPosition
     self.vehicle = vehicle
     self.settings = settings
+    self.initialScope = CpCourseGeneratorSettings.getWorkScope(settings)
     self.object = object
     self.onFinishedFunc = onFinishedFunc
     vehicle:cpDetectFieldBoundary(startPosition.x, startPosition.z, self, self.onFieldDetectionFinished)
@@ -39,15 +40,45 @@ function CourseGeneratorInterface:startGeneration(startPosition, vehicle, settin
     self.vehicle = vehicle
     self.object = object
     self.onFinishedFunc = onFinishedFunc
-    local ok, course = self:generate(fieldPolygon, startPosition, vehicle, settings, islandPolygons)
-    if ok then
-        self:triggerCallback(course)
+    local ok, request, reason = pcall(CpDemandSession.prepare, self, vehicle, settings, fieldPolygon, islandPolygons)
+    if not ok or not request then
+        if not ok then self.logger:warning(vehicle, 'State reader unavailable: %s', tostring(request)) end
+        self:triggerCallback(nil, 'CP_demand_' .. (reason or 'unknown'))
+        return
+    end
+    local course = request.source
+    if not course then
+        -- Publish only when the cancellable coverage review is complete.
+        ok, course = self:generate(fieldPolygon, startPosition, vehicle, settings, islandPolygons, true)
+        if not ok then
+            self:triggerCallback(nil, not request.full and 'CP_demand_invalid' or nil)
+            return
+        end
+    end
+    if request.full then
+        local started, pending = pcall(CpDemandSession.startFull, self, vehicle, settings, course,
+                fieldPolygon, islandPolygons)
+        if not started or not pending then
+            self:setCourse(vehicle,course)
+            self:triggerCallback(course,not started and 'CP_coverage_unavailable' or nil)
+        end
     else
-        self:triggerCallback(nil)
+        local started, err = pcall(CpDemandSession.start, request, course)
+        if not started then
+            self.logger:warning(vehicle, 'Cannot start demand scan: %s', tostring(err))
+            self:triggerCallback(nil, 'CP_demand_unknown')
+        end
     end
 end
 
 function CourseGeneratorInterface:onFieldDetectionFinished(vehicle, fieldPolygon, islandPolygons)
+    if not vehicle or vehicle ~= self.vehicle or vehicle.isDeleted or not self.settings then
+        return
+    end
+    if self.initialScope ~= CpCourseGeneratorSettings.getWorkScope(self.settings) then
+        self:triggerCallback(nil, 'CP_demand_changed')
+        return
+    end
     if fieldPolygon == nil then
         self.logger:error(vehicle, "Field detection at x = %.1f, z = %.1f failed, can't generate",
                 self.startPosition.x, self.startPosition.z)
@@ -69,22 +100,42 @@ end
 
 -- The selected radius controls the shape. Use the physical minimum as well
 -- when estimating the room needed for a maneuver, even in manual radius mode.
-local function configureHeadlandCorners(context, vehicle, settings)
+local function configureHeadlandCorners(context, settings, rig, routeCheck)
+    if context.nHeadlands == 0 then
+        return
+    end
     local mode = CpCourseGeneratorSettings.getEffectiveHeadlandCornerMode(settings)
-    if context.nHeadlands == 0 or mode == CpCourseGeneratorSettings.HEADLAND_CORNER_MANUAL then
+    if not rig or mode == CpCourseGeneratorSettings.HEADLAND_CORNER_MANUAL then
         context:setSharpenCorners(settings.sharpenCorners:getValue())
         context:setHeadlandsWithRoundCorners(settings.headlandsWithRoundCorners:getValue())
         return
     end
     -- Neither hidden manual control is consulted or overwritten here.
-    local rig = context.countRig or CpHeadlandPlanner.measure(vehicle, settings)
     context.cornerPolicy = {
         preferSharp = mode == CpCourseGeneratorSettings.HEADLAND_CORNER_PREFER_SHARP,
+        checkBends = (mode == CpCourseGeneratorSettings.HEADLAND_CORNER_AUTO or
+                mode == CpCourseGeneratorSettings.HEADLAND_CORNER_PREFER_SHARP) and
+            routeCheck and routeCheck:canCheckBends(),
         width = context:getHeadlandWorkingWidth(),
         towLength = rig.towLength,
         requiredRadius = rig.requiredRadius,
-        canReverse = rig.canReverse
+        canReverse = rig.canReverse,
+        routeCheck = routeCheck
     }
+end
+
+-- Evaluate the final, connected work path after island bypasses but before
+-- conversion to waypoints. A group's other vehicles may have different tools.
+local function checkWorkPath(generated, vehicle, settings, check)
+    local multi = settings.multiTools:getValue() > 1
+    if multi then
+        local lane = vehicle:getCpLaneOffsetSetting():getValue()
+        for _, position, path in generated:pathIterator() do
+            if position == lane then return check:review(path, false) end
+        end
+        return
+    end
+    return check:review(generated:getPath(), not settings.narrowField:getValue())
 end
 
 ---@param fieldPolygon table [{x, z}]
@@ -96,8 +147,12 @@ function CourseGeneratorInterface:generate(fieldPolygon,
                                            startPosition,
                                            vehicle,
                                            settings,
-                                           islandPolygons
+                                           islandPolygons,
+                                           candidateOnly
 )
+    if not candidateOnly and CpCourseGeneratorSettings.getWorkScope(settings) ~= CpCourseGeneratorSettings.WORK_SCOPE_FULL then
+        return false
+    end
     CourseGenerator.clearDebugObjects()
     self.generatedCourse = nil
     if not fieldPolygon or #fieldPolygon < 3 then
@@ -107,16 +162,32 @@ function CourseGeneratorInterface:generate(fieldPolygon,
     local field = CourseGenerator.Field('', 0, CpMathUtil.pointsFromGame(fieldPolygon))
 
     local radius = CpCourseGeneratorSettings.getEffectiveTurningRadius(vehicle, settings)
+    local measured = CpHeadlandPlanner.measure(vehicle, settings)
     local rig
     if CpCourseGeneratorSettings.isAutoHeadlandCount(settings) then
         -- Re-measure after any last hitch/width change. Keep the user's
         -- manual zero or nonzero value entirely out of the generated data.
-        rig = CpHeadlandPlanner.measure(vehicle, settings)
+        rig = measured
         CpCourseGeneratorSettings.setHeadlandResult(vehicle, settings, rig, nil)
     end
     local context = CourseGenerator.FieldworkContext(field, settings.workWidth:getValue(), radius,
             rig and rig.count or settings.numberOfHeadlands:getValue())
     context.countRig = rig
+    context.towLength = measured and measured.towLength or 0
+    local routeCheck
+    if measured then
+        -- Some third-party attachments do not expose usable nodes in the menu.
+        -- Keep the original generator usable and let the driver re-check on start.
+        local available, check = pcall(CpFieldRouteCheck, vehicle, measured, field:getBoundary(), islandPolygons, fieldPolygon)
+        if available and check.geometry and not check.geometry.incomplete and #check.geometry.boxes > 0 then
+            routeCheck = check
+            context.axleLength = check.geometry.axleLength or 0
+            context.hitchLength = math.abs(check.geometry.hitchZ or 0)
+        else
+            self.logger:warning(vehicle, 'Route preview unavailable: %s',
+                    available and 'incomplete equipment geometry' or tostring(check))
+        end
+    end
     local rowPatternNumber = settings.centerMode:getValue()
     if rowPatternNumber == CourseGenerator.RowPattern.ALTERNATING and settings.rowsToSkip:getValue() == 0 then
         context:setRowPattern(CourseGenerator.RowPatternAlternating())
@@ -133,13 +204,15 @@ function CourseGeneratorInterface:generate(fieldPolygon,
 
     context:setStartLocation(startPosition.x, -startPosition.z)
     context:setBaselineEdge(startPosition.x, -startPosition.z)
-    context:setFieldMargin(settings.fieldMargin:getValue())
+    local fieldMargin = settings.fieldMargin:getValue() or 0
+    if math.abs(fieldMargin) < 1e-4 then fieldMargin = 0 end
+    context:setFieldMargin(fieldMargin)
     context:setUseBaselineEdge(settings.useBaseLineEdge:getValue())
     context:setFieldCornerRadius(7) --using a default, that is used during testing
     context:setHeadlandFirst(settings.startOnHeadland:getValue())
     context:setHeadlandClockwise(settings.headlandClockwise:getValue())
     context:setHeadlandOverlap(settings.headlandOverlapPercent:getValue())
-    configureHeadlandCorners(context, vehicle, settings)
+    configureHeadlandCorners(context, settings, measured, routeCheck)
     context:setAutoRowAngle(settings.autoRowAngle:getValue())
     -- the Course Generator UI uses the geographical direction angles (0 - North, 90 - East, etc), convert it to
     -- the mathematical angle (0 - x+, 90 - y+, etc)
@@ -159,11 +232,13 @@ function CourseGeneratorInterface:generate(fieldPolygon,
     end
 
     local status
-    if settings.multiTools:getValue() > 1 then
-        settings.narrowField:setValue(false)
-        context:setNumberOfVehicles(settings.multiTools:getValue())
-        context:setHeadlands(settings.multiTools:getValue() * settings.numberOfHeadlands:getValue())
-        context:setIslandHeadlands(settings.multiTools:getValue() * settings.nIslandHeadlands:getValue())
+    local multiTools = settings.multiTools:getValue()
+    local isMultiTool = multiTools > 1
+    local isNarrowField = not isMultiTool and settings.narrowField:getValue() and settings.numberOfHeadlands:getValue() > 0
+    if isMultiTool then
+        context:setNumberOfVehicles(multiTools)
+        context:setHeadlands(multiTools * settings.numberOfHeadlands:getValue())
+        context:setIslandHeadlands(multiTools * settings.nIslandHeadlands:getValue())
         context:setUseSameTurnWidth(settings.useSameTurnWidth:getValue())
         status, self.generatedCourse = xpcall(
                 function()
@@ -174,11 +249,10 @@ function CourseGeneratorInterface:generate(fieldPolygon,
                     return err
                 end
         )
-    elseif settings.narrowField:getValue() and settings.numberOfHeadlands:getValue() > 0 then
+    elseif isNarrowField then
         -- two sided must have headlands and must start on headland
         context:setHeadlandFirst(true)
-        -- and must not have multiple vehicles
-        settings.multiTools:setValue(1)
+        context:setNumberOfVehicles(1)
         status, self.generatedCourse = xpcall(
                 function()
                     return CourseGenerator.FieldworkCourseTwoSided(context)
@@ -211,6 +285,19 @@ function CourseGeneratorInterface:generate(fieldPolygon,
 
     self.logger:debug(vehicle, 'Generated course: %s', self.generatedCourse)
 
+    local advisory
+    if routeCheck then
+        local available, ix, risk, connections, reason = pcall(checkWorkPath, self.generatedCourse, vehicle, settings, routeCheck)
+        if not available then
+            self.logger:warning(vehicle, 'Final route preview unavailable: %s', tostring(ix))
+        elseif ix then
+            advisory = {ix=ix, reason=reason or 'boundary'}
+            self.logger:debug(vehicle, 'Candidate clearance at waypoint %d, %s, risk %d, pathfinder connections %d',
+                    ix, advisory.reason, risk, connections)
+        end
+        -- Don't retain the spatial index or a vehicle reference in the saved context.
+        if context.cornerPolicy then context.cornerPolicy.routeCheck = nil end
+    end
     local course = Course.createFromGeneratedCourse(vehicle, self.generatedCourse,
             settings.workWidth:getValue(), numberOfHeadlands, settings.multiTools:getValue(),
             settings.headlandClockwise:getValue(), settings.islandHeadlandClockwise:getValue(), not settings.useBaseLineEdge:getValue())
@@ -218,11 +305,32 @@ function CourseGeneratorInterface:generate(fieldPolygon,
         self.generatedCourse = nil
         return false
     end
-    self:setCourse(vehicle, course)
+    -- Local to this candidate. Do not send a HUD event while the menu is
+    -- still surveying, and never attach a source index to a clipped course.
+    course.cpRouteAdvisory = advisory
+    course.cpFieldGenerated = true
+    course.cpWorkArea = {polygon=fieldPolygon, islands=islandPolygons, x=startPosition.x, z=startPosition.z,
+            margin=math.max(0, fieldMargin)}
+    if not candidateOnly then self:setCourse(vehicle, course) end
     if rig then
         CpCourseGeneratorSettings.setHeadlandResult(vehicle, settings, rig, numberOfHeadlands)
     end
     return true, course
+end
+
+local advisoryKeys = {
+    island = 'CP_route_island', stationary = 'CP_route_obstacle',
+    boundary = 'CP_fieldwork_route_clearance_warning', review = 'CP_route_review'
+}
+
+-- Only the generation completion handler may consume this one-shot notice.
+function CourseGeneratorInterface.takeAdvisory(vehicle,course)
+    if not course or vehicle:getFieldWorkCourse() ~= course then return end
+    local note = course.cpRouteAdvisory
+    course.cpRouteAdvisory = nil
+    if not note or not advisoryKeys[note.reason] or note.ix < 1 or note.ix > course:getNumberOfWaypoints() then return end
+    return string.format(g_i18n:getText(advisoryKeys[note.reason]),note.ix),
+            note.reason == 'stationary' or note.reason == 'island'
 end
 
 --- Generates a vine course, where the fieldPolygon are the start/end of the vine node.
@@ -299,7 +407,13 @@ function CourseGeneratorInterface:generateDefaultCourse(vehicle)
     local settings = vehicle:getCourseGeneratorSettings()
     local x, _, z = getWorldTranslation(vehicle.rootNode)
     self.logger:info(vehicle, 'Generating course at x = %.1f, z = %.1f', x, z)
-    self:startGenerationWithDetection({x = x, z = z}, vehicle, settings, nil, function()
-        self.logger:info(vehicle, 'Course generation finished')
+    self.background = true
+    self:startGenerationWithDetection({x = x, z = z}, vehicle, settings, nil, function(course, status)
+        local advisory, hazard = CourseGeneratorInterface.takeAdvisory(vehicle,course)
+        if not course or status and status ~= 'CP_coverage_folded' and status ~= 'CP_coverage_reference' then
+            g_currentMission:showBlinkingWarning(g_i18n:getText(status or 'CP_error_could_not_generate_course'), 6000)
+        end
+        if hazard and vehicle.isClient then g_currentMission:showBlinkingWarning(advisory,6000) end
+        self.logger:info(vehicle, 'Course generation finished: %s', tostring(status or (course and 'ok' or 'failed')))
     end)
 end

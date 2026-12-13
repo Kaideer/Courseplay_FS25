@@ -63,8 +63,8 @@ end
 
 --- Saves the xml attributes under the vehicle name.
 function VehicleConfigurations:addAttribute(vehicleConfiguration, xmlFile, vehicleElement, attributeName)
-    local configValue = xmlFile:getValue(vehicleElement.."#"..attributeName) 
-    if configValue then
+    local configValue = xmlFile:getValue(vehicleElement.."#"..attributeName)
+    if configValue ~= nil then
         vehicleConfiguration[attributeName] = configValue
         local valueAsString = ''
         if type(configValue) == 'number' then
@@ -78,22 +78,21 @@ end
 
 --- Reads all vehicle attributes from the xml file.
 function VehicleConfigurations:readVehicle(xmlFile, vehicleElement)
-    local vehicleConfiguration = {}
     local name = xmlFile:getValue(vehicleElement .. "#name")
     local modName = xmlFile:getValue(vehicleElement .. "#modName")
+    local target = self.vehicleConfigurations
+    if modName then
+        if self.modVehicleConfigurations[modName] == nil then
+            self.modVehicleConfigurations[modName] = {}
+        end
+        target = self.modVehicleConfigurations[modName]
+    end
+    local vehicleConfiguration = target[name] or {}
     CpUtil.info('Reading configuration for %s', name)
     for attributeName, _ in pairs(self.attributes) do
         self:addAttribute(vehicleConfiguration, xmlFile, vehicleElement, attributeName)
     end
-    
-    if modName then
-        if self.modVehicleConfigurations[modName] == nil then 
-            self.modVehicleConfigurations[modName] = {}
-        end
-        self.modVehicleConfigurations[modName][name] = vehicleConfiguration
-    else 
-        self.vehicleConfigurations[name] = vehicleConfiguration
-    end
+    target[name] = vehicleConfiguration
 end
 
 
@@ -149,11 +148,13 @@ function VehicleConfigurations:get(object, attribute)
     if object and object.configFileNameClean then   
         local modName = object.customEnvironment 
         if modName and self.modVehicleConfigurations[modName] then 
-            --- If a mod name was given, then also check the xml filename.
-            return getConfigName(self.modVehicleConfigurations[modName])
-        else
-            return getConfigName(self.vehicleConfigurations)
+            --- If a mod name was given, check mod-scoped config first, then fall back to generic configs.
+            local value = getConfigName(self.modVehicleConfigurations[modName])
+            if value ~= nil then
+                return value
+            end
         end
+        return getConfigName(self.vehicleConfigurations)
     end
 end
 

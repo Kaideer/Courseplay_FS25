@@ -528,7 +528,7 @@ function Polyline:ensureMinimumRadius(r, makeCorners, maxCrossTrackError, planBe
             local rMin
             local coversPolygon
             local adjustedCornerVertices
-            local attempts, tryAt = 0, 0
+            local attempts, tryAt, hitCorner = 0, 0, false
             -- we can move back a lot when rounding corners, but otherwise, limit that as we may end up
             -- being outside of the field with the corner...
             local step, totalMoved, maxDistanceToMove = 0.2, 0, r * (makeCorners and 2 or 10)
@@ -551,7 +551,11 @@ function Polyline:ensureMinimumRadius(r, makeCorners, maxCrossTrackError, planBe
                 -- use a limit a bit over r, to make sure the Dubins generated won't end
                 -- up as a loop because it can't fit between entry and exit
                 if rMin >= 1.01 * r and totalMoved >= tryAt then
-                    if not planBend or overlapsTurn(entry, exit) then break end
+                    if not planBend then break end
+                    if overlapsTurn(entry, exit) then
+                        hitCorner = true
+                        break
+                    end
                     adjustedCornerVertices = planBend(entry, exit, totalMoved)
                     attempts = attempts + 1
                     if adjustedCornerVertices or attempts >= 3 then break end
@@ -559,11 +563,16 @@ function Polyline:ensureMinimumRadius(r, makeCorners, maxCrossTrackError, planBe
                 end
             until totalMoved > maxDistanceToMove
             if planBend then
-                -- Keep small residual deviations on nearly smooth curves. A
-                -- significant unresolved kink must not silently become a loop.
+                -- Keep small residual deviations on nearly smooth curves, and do
+                -- not discard an entire headland just because an adjacent sharp
+                -- corner already occupies this short shoulder.
                 if not adjustedCornerVertices and xte > CourseGenerator.cMinEdgeLength then
-                    self.logger:debug('No feasible bend at %d, radius %.1f, displacement %.1f', currentIx, r, xte)
-                    return false
+                    if hitCorner then
+                        self:at(currentIx):getAttributes().cpPreviewUncertain = true
+                    else
+                        self.logger:debug('No feasible bend at %d, radius %.1f, displacement %.1f', currentIx, r, xte)
+                        return false
+                    end
                 end
             elseif coversPolygon then
                 self.logger:debug('ensureMinimumRadius (%s): insufficient space for radius %.1f', debugId, r)
@@ -618,35 +627,195 @@ function Polyline:ensureMinimumRadius(r, makeCorners, maxCrossTrackError, planBe
     return true
 end
 
+local function sectionIntrudesPolygon(poly, is1, is2, guard)
+    if not guard then return true end
+    local sub = Polyline({Vertex.fromVector(is1.is)})
+    for ix = is1.ixA + 1, is2.ixA do
+        sub:append(poly[ix]:clone())
+    end
+    sub:append(Vertex.fromVector(is2.is))
+    sub:calculateProperties()
+    for i = 1, #sub do
+        if guard:isVectorInside(sub[i]) then return true end
+        if i < #sub then
+            local mid = (sub[i] + sub[i + 1]) / 2
+            if guard:isVectorInside(mid) then return true end
+        end
+    end
+    local hits = sub:getIntersections(guard, 1)
+    return hits ~= nil and #hits > 0
+end
+
+local function appendFilletArc(dest, cx, cy, rad, a0, a1, dir, extraCircle, stepLen, widenedCircle)
+    local twoPi = 2 * math.pi
+    local sweep = dir > 0 and ((a1 - a0) % twoPi) or ((a0 - a1) % twoPi)
+    if sweep < 1e-4 then sweep = twoPi end
+    if extraCircle then sweep = sweep + twoPi end
+    local steps = math.max(2, math.ceil(rad * sweep / stepLen))
+    for k = 1, steps do
+        local a = a0 + dir * sweep * (k / steps)
+        local v = Vertex(cx + rad * math.cos(a), cy + rad * math.sin(a))
+        v:getAttributes():setIslandBypass()
+        if widenedCircle then
+            v:getAttributes():setIslandBypassWidened(dir)
+        end
+        dest:append(v)
+    end
+end
+
+local function tryCircleTangentFillet(self, other, shortPath, circle, is1, is2, turningRadius, fieldBoundary)
+    if not other or not other.circleCenter or not other.circleRadius or not turningRadius or turningRadius <= 0 then
+        return nil
+    end
+    local eIn = self:at(is1.ixA) and self:at(is1.ixA):getExitEdge()
+    local eOut = self:at(is2.ixA) and self:at(is2.ixA):getExitEdge()
+    if not eIn or not eOut then return nil end
+    local hIn, hOut = eIn:getHeading(), eOut:getHeading()
+    if math.abs(CpMathUtil.getDeltaAngle(hIn, hOut)) >= math.rad(15) then return nil end
+
+    local C, Rc = other.circleCenter, other.circleRadius
+    local ux, uy = math.cos(hIn), math.sin(hIn)
+    local lx, ly = -uy, ux
+    local midV = shortPath[math.ceil(#shortPath / 2)]
+    if not midV then return nil end
+    local sideDot = (midV.x - is1.is.x) * lx + (midV.y - is1.is.y) * ly
+    local sideSign = sideDot >= 0 and 1 or -1
+    local nx, ny = sideSign * lx, sideSign * ly
+
+    local dLine = (is1.is.x - C.x) * nx + (is1.is.y - C.y) * ny
+    local proj = (C.x - is1.is.x) * ux + (C.y - is1.is.y) * uy
+    local bx, by = is1.is.x + proj * ux, is1.is.y + proj * uy
+
+    local passNum = self:at(is1.ixA):getAttributes():getHeadlandPassNumber()
+    for _, rfFrac in ipairs({1.0, 0.8}) do
+        local Rf = turningRadius * rfFrac
+        local h = dLine + Rf
+        if h > 0.2 and h < Rc + Rf - 0.5 then
+            local sF = math.sqrt((Rc + Rf) ^ 2 - h ^ 2)
+            local tInX, tInY = bx - sF * ux, by - sF * uy
+            local tOutX, tOutY = bx + sF * ux, by + sF * uy
+
+            -- Locate collinear straight run behind T_in and ahead of T_out
+            local cutStartIx = nil
+            local k = is1.ixA
+            while k >= 1 do
+                local v = self[k]
+                if v.isCorner then break end
+                local edge = v:getExitEdge()
+                if edge and math.abs(CpMathUtil.getDeltaAngle(hIn, edge:getHeading())) > math.rad(12) then break end
+                local along = (v.x - bx) * ux + (v.y - by) * uy
+                if along <= -sF - 0.1 then
+                    cutStartIx = k
+                    break
+                end
+                k = k - 1
+            end
+
+            local cutEndIx = nil
+            k = is2.ixA + 1
+            while k <= #self do
+                local v = self[k]
+                if v.isCorner then break end
+                local edge = v:getEntryEdge()
+                if edge and math.abs(CpMathUtil.getDeltaAngle(hIn, edge:getHeading())) > math.rad(12) then break end
+                local along = (v.x - bx) * ux + (v.y - by) * uy
+                if along >= sF + 0.1 then
+                    cutEndIx = k
+                    break
+                end
+                k = k + 1
+            end
+
+            if cutStartIx and cutEndIx and cutEndIx > cutStartIx then
+                local fInX, fInY = tInX + Rf * nx, tInY + Rf * ny
+                local fOutX, fOutY = tOutX + Rf * nx, tOutY + Rf * ny
+                local scaleR = Rc / (Rc + Rf)
+                local pInX, pInY = C.x + scaleR * (fInX - C.x), C.y + scaleR * (fInY - C.y)
+                local pOutX, pOutY = C.x + scaleR * (fOutX - C.x), C.y + scaleR * (fOutY - C.y)
+
+                local filletPath = Polyline()
+                local startV = Vertex(tInX, tInY)
+                startV:getAttributes():setIslandBypass()
+                filletPath:append(startV)
+
+                local filletDir = sideSign
+                local circleDir = -sideSign
+                appendFilletArc(filletPath, fInX, fInY, Rf,
+                        math.atan2(tInY - fInY, tInX - fInX),
+                        math.atan2(pInY - fInY, pInX - fInX),
+                        filletDir, false, 1.8, false)
+                appendFilletArc(filletPath, C.x, C.y, Rc,
+                        math.atan2(pInY - C.y, pInX - C.x),
+                        math.atan2(pOutY - C.y, pOutX - C.x),
+                        circleDir, circle == true, 2.2, other.widenedForTow == true)
+                appendFilletArc(filletPath, fOutX, fOutY, Rf,
+                        math.atan2(pOutY - fOutY, pOutX - fOutX),
+                        math.atan2(tOutY - fOutY, tOutX - fOutX),
+                        filletDir, false, 1.8, false)
+                if passNum then
+                    filletPath:setAttribute(nil, CourseGenerator.WaypointAttributes.setHeadlandPassNumber, passNum)
+                end
+                filletPath:calculateProperties()
+                local crossesField = fieldBoundary and filletPath:intersects(fieldBoundary)
+                if not crossesField then
+                    local lastIx = self:replace(cutStartIx, cutEndIx, filletPath)
+                    self:calculateProperties()
+                    return lastIx
+                end
+            end
+        end
+    end
+    return nil
+end
+
 --- Find the first two intersections with another polyline or polygon and replace the section
 --- between those points with the vertices of the other polyline or polygon.
 ---@param other Polyline
 ---@param startIx number index of the vertex we want to start looking for intersections.
 ---@param circle boolean when true, make a full circle on the other polygon, else just go around and continue
+---@param guardPolygon Polygon|nil optional inner clearance polygon; when given, skip grazing intersections that do not intrude into guardPolygon
+---@param turningRadius number|nil optional turning radius for smooth tangent-fillet transitions
+---@param fieldBoundary Polygon|nil optional outer field boundary that tangent fillets must not cross
 ---@return boolean, number true if there were two intersections and we actually went around other (circle or not),
 --- then the second return value is the index of last vertex, this is the startIx of the next call to goAround() should
 --- be to continue looking for more intersections with other.
 --- If false, and there was one intersection (meaning either the start or end of this polyline is within other, then return
 --- the index on the polyline where it intersects other.
 --- after the bypass
-function Polyline:goAround(other, startIx, circle)
+function Polyline:goAround(other, startIx, circle, guardPolygon, turningRadius, fieldBoundary)
     local intersections = self:getIntersections(other, startIx)
+    if guardPolygon and guardPolygon ~= other then
+        local idx = 1
+        while intersections[idx] and intersections[idx + 1] do
+            local is1, is2 = intersections[idx], intersections[idx + 1]
+            if sectionIntrudesPolygon(self, is1, is2, guardPolygon) then
+                return self:goAroundBetweenIntersections(other, circle, is1, is2, turningRadius, fieldBoundary)
+            end
+            idx = idx + 2
+        end
+        return false
+    end
     local is1, is2 = intersections[1], intersections[2]
     if is1 and is2 then
         -- we cross other completely, none of our ends are within other, there may be more intersections with other though
-        return self:goAroundBetweenIntersections(other, circle, is1, is2)
+        return self:goAroundBetweenIntersections(other, circle, is1, is2, turningRadius, fieldBoundary)
     else
         -- there is one intersection only, one of our ends is within other, and there are no more intersections with other
         return false
     end
 end
 
-function Polyline:goAroundBetweenIntersections(other, circle, is1, is2)
+function Polyline:goAroundBetweenIntersections(other, circle, is1, is2, turningRadius, fieldBoundary)
     local pathA, pathB = other:_getPathBetweenIntersections(is1.ixB, is2.ixB)
     local path
     if pathA and pathB then
         local shortPath = pathA:getLength() < pathB:getLength() and pathA or pathB
         local longPath = pathA:getLength() >= pathB:getLength() and pathA or pathB
+        local filletLastIx = tryCircleTangentFillet(self, other, shortPath, circle, is1, is2, turningRadius, fieldBoundary)
+        if filletLastIx then
+            self.logger:debug('Smooth tangent-fillet bypass around circle (circle=%s, lastIx=%d)', tostring(circle), filletLastIx)
+            return true, filletLastIx
+        end
         self.logger:debug('path A: %.1f, path B: %.1f', pathA:getLength(), pathB:getLength())
         shortPath:setAttribute(nil, CourseGenerator.WaypointAttributes.setHeadlandPassNumber,
                 self:at(is1.ixA):getAttributes():getHeadlandPassNumber())
@@ -671,12 +840,22 @@ function Polyline:goAroundBetweenIntersections(other, circle, is1, is2)
     table.insert(path, 1, Vertex.fromVector(is1.is))
     table.insert(path, Vertex.fromVector(is2.is))
     if path then
+        if turningRadius and turningRadius > 0 then
+            -- Keep entry/exit join vertices un-widened so runtime directional
+            -- tightTurnOffset can pull a towed implement straight onto the row.
+            for j = 1, math.min(2, #path) do
+                path[j]:getAttributes():clearIslandBypassWidened()
+                path[#path - j + 1]:getAttributes():clearIslandBypassWidened()
+            end
+        end
         local lastIx = self:replace(is1.ixA, is2.ixA + 1, path)
         -- make the transitions a little smoother
         self:calculateProperties()
         -- size may change after smoothing
-        local oldSize = #self
-        lastIx = CourseGenerator.SplineHelper.smooth(self, 1, is1.ixA, lastIx)
+        local smoothOrder = (turningRadius and turningRadius > 0) and 2 or 1
+        local smoothFrom = (turningRadius and turningRadius > 0) and math.max(1, is1.ixA - 1) or is1.ixA
+        local smoothTo = (turningRadius and turningRadius > 0) and math.min(#self, lastIx + 1) or lastIx
+        lastIx = CourseGenerator.SplineHelper.smooth(self, smoothOrder, smoothFrom, smoothTo)
         self:calculateProperties()
         return true, lastIx
     else

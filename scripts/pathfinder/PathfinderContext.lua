@@ -41,6 +41,8 @@ local context = PathfinderContext():maxFruitPercent(100):useFieldNum(10):vehicle
 ---@field areaToIgnoreOffFieldPenalty function
 ---@field ignoreFruitHeaps function
 ---@field maxIterations function
+---@field maxTimeMs function
+---@field yieldMs function
 ---@field obstacleAtStartRange function
 ---@field ignoreTrailerAtStartRange function
 ---@field _maxFruitPercent number
@@ -55,6 +57,8 @@ local context = PathfinderContext():maxFruitPercent(100):useFieldNum(10):vehicle
 ---@field _areaToIgnoreOffFieldPenalty PathfinderUtil.NodeArea|nil
 ---@field _ignoreFruitHeaps boolean
 ---@field _maxIterations number
+---@field _maxTimeMs number|nil
+---@field _yieldMs number|nil
 ---@field _obstacleAtStartRange number
 ---@field _ignoreTrailerAtStartRange number
 PathfinderContext = CpObject()
@@ -104,6 +108,12 @@ PathfinderContext.attributesToDefaultValue = {
     -- Maximum number of iterations before the hybrid A* pathfinding gives up. The default works well
     -- for normal sized fields, on bigger maps with huge fields you may want to double or triple this
     ["maxIterations"] = HybridAStar.defaultMaxIterations,
+    -- Optional total wall-time budget (ms) across all yields/phases of a search; nil means unlimited.
+    ["maxTimeMs"] = CpObjectUtil.BUILDER_API_NIL,
+    -- Optional per-frame yield time slice (ms); nil falls back to HybridAStar.defaultYieldMs (20 ms).
+    ["yieldMs"] = CpObjectUtil.BUILDER_API_NIL,
+    -- Optional CpFieldBoundaryGuard instance for strict/smart recovery pathfinding.
+    ["boundaryGuard"] = CpObjectUtil.BUILDER_API_NIL,
     -- Collision mask to use, to disable collisions completely, set to 0objectsToIgnore
     ["collisionMask"] = CpUtil.getDefaultCollisionFlags() + CollisionFlag.TERRAIN_DELTA
 }

@@ -288,6 +288,7 @@ function CpAIFieldWorker:onUpdate(dt)
 end
 
 function CpAIFieldWorker:onDelete()
+    CpDemandSession.release(self)
     local spec = CpAIFieldWorker.getSpec(self)
     if spec and spec.cpManualCombineProxy then
         spec.cpManualCombineProxy:delete()

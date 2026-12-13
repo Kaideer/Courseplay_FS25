@@ -72,20 +72,35 @@ function CoursePlot:setWaypointsFromPolygon(polygon)
 	end
 end
 
+local function hasPreviewCurve(wp)
+	local off = wp and wp.attributes and wp.attributes.cpPreviewOffset
+	return type(off) == 'number' and math.abs(off) > 1e-4
+end
+
+local function plotPoint(wp)
+	if hasPreviewCurve(wp) and wp.getOffsetPosition then
+		local x, _, z = wp:getOffsetPosition(wp.attributes.cpPreviewOffset, 0)
+		return {x = x, z = z, angle = wp.angle, attributes = wp.attributes}
+	end
+	return wp
+end
+
 function CoursePlot:setWaypoints( waypoints )
 	self.waypoints = {}
 	-- remove waypoints from long straight lines, the plot only needs start/end. Too many waypoints
 	-- in the plot are a performance problem
-	table.insert(self.waypoints, waypoints[1])
+	table.insert(self.waypoints, plotPoint(waypoints[1]))
 	self.waypoints[1].progress = 1 / #waypoints
 	for i = 2, #waypoints - 1 do
-		if waypoints[i].angle == nil or math.abs(waypoints[i].angle - waypoints[i - 1].angle) > 2 
-			or waypoints[i].attributes.rowStart or waypoints[i].attributes.rowEnd then
-			table.insert(self.waypoints, waypoints[i])
+		local wp, prev = waypoints[i], waypoints[i - 1]
+		if wp.angle == nil or math.abs(wp.angle - prev.angle) > 2
+			or (wp.attributes and (wp.attributes.rowStart or wp.attributes.rowEnd))
+			or hasPreviewCurve(wp) or hasPreviewCurve(prev) then
+			table.insert(self.waypoints, plotPoint(wp))
 			self.waypoints[#self.waypoints].progress = i / #waypoints
 		end
 	end
-	table.insert(self.waypoints, waypoints[#waypoints])
+	table.insert(self.waypoints, plotPoint(waypoints[#waypoints]))
 	self.waypoints[1].progress = 1
 	self:setStartPosition(self.waypoints[1].x, self.waypoints[1].z)
 	self:setStopPosition(self.waypoints[#self.waypoints].x, self.waypoints[#self.waypoints].z)

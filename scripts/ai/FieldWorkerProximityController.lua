@@ -165,10 +165,14 @@ function FieldWorkerProximityController:getMaxSpeed(distanceLimit, currentMaxSpe
         self.slowDownFactor:update(1)
     end
 
-    local maxSpeed = currentMaxSpeed * self.slowDownFactor:get()
-    -- everything low enough should be 0 so it does not trigger the Giants didNotMoveTimer (which is disabled
-    -- only when the maxSpeed we return in getDriveData is exactly 0
-    maxSpeed = maxSpeed > 1 and maxSpeed or 0
+    local factor = self.slowDownFactor:get()
+    local maxSpeed = math.max(0, currentMaxSpeed)
+    if factor < 1 - 1e-6 then
+        maxSpeed = maxSpeed * factor
+        -- everything low enough should be 0 so it does not trigger the Giants didNotMoveTimer (which is disabled
+        -- only when the maxSpeed we return in getDriveData is exactly 0)
+        maxSpeed = maxSpeed >= 1 and maxSpeed or 0
+    end
 
     if minDistanceFromOthers < math.huge then
         self:debugSparse('minimum distance to others %.1f, maximum convoy distance from others %.1f, speed = %.1f, slow down factor = %.2f',

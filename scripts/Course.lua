@@ -81,6 +81,7 @@ function Course:getName()
 end
 
 function Course:setEditedByCourseEditor()
+    self.cpCoveragePreview = nil
     self.editedByCourseEditor = true
 end
 
@@ -116,8 +117,11 @@ end
 --- IMPORTANT: the offset for multitool (laneOffset) must not be part of this as it is already part of the
 --- course,
 --- @see Course#calculateOffsetCourse
-function Course:setOffset(x, z)
+function Course:setOffset(x, z, workCurve)
     self.offsetX, self.offsetZ = x, z
+    -- Steering only. Neither waypoint storage nor the task / audit grid
+    -- uses this per-vertex profile. A normal offset reset clears it.
+    self.workCurve = workCurve
 end
 
 function Course:getOffset()
@@ -493,14 +497,16 @@ end
 ---@param ix number waypoint index
 ---@return number, number, number x, y, z
 function Course:getWaypointPosition(ix)
-    if self:isTurnStartAtIx(ix) and not self:isHeadlandTurnAtIx(ix) then
+    if (self:isTurnStartAtIx(ix) and not self:isHeadlandTurnAtIx(ix)) or
+            (self.cpDemandScope and ix > 1 and self:shouldUsePathfinderToNextWaypoint(ix)) then
         -- turn start waypoints point to the turn end wp, for example at the row end they point 90 degrees to the side
         -- from the row direction. This is a problem when there's an offset so use the direction of the previous wp
         -- when calculating the offset for a turn start wp, except for headlands turns where we actually drive the
         -- section between turn start and turn end.
         return self:getOffsetPositionWithOtherWaypointDirection(ix, ix - 1)
     else
-        return self.waypoints[ix]:getOffsetPosition(self.offsetX + self.temporaryOffsetX:get(), self.offsetZ + self.temporaryOffsetZ:get())
+        local steer = self.workCurve and self.workCurve[ix] or 0
+        return self.waypoints[ix]:getOffsetPosition(self.offsetX + steer + self.temporaryOffsetX:get(), self.offsetZ + self.temporaryOffsetZ:get())
     end
 end
 
@@ -915,6 +921,8 @@ function Course:copy(vehicle, first, last)
     newCourse.nVehicles = self.nVehicles
     newCourse.workWidth = self.workWidth
     newCourse.numberOfHeadlands = self.numberOfHeadlands
+    -- Never copy the live approval/terrain snapshot to a different course.
+    newCourse.cpDemandScope = self.cpDemandScope
     if self.nVehicles > 1 then
         newCourse.multiVehicleData = self.multiVehicleData:copy()
     end
@@ -959,9 +967,19 @@ end
 --- @see CourseGenerator.FieldworkCourse:reverse() and
 --- @see CourseGenerator.WaypointAttributes:reverse()
 function Course:reverse()
+    self.cpCoveragePreview = nil
+    -- The state mask is indexed by original travel direction and work edges.
+    -- Keep the saved scope guard but require a new scan before using it.
+    self.cpDemand, self.cpDemandPatches = nil, nil
     CourseGenerator.reverseArray(self.waypoints)
     for _, p in ipairs(self.waypoints) do
         p.attributes:_reverse()
+    end
+    if self.headlandClockwise ~= nil then
+        self.headlandClockwise = not self.headlandClockwise
+    end
+    if self.islandHeadlandClockwise ~= nil then
+        self.islandHeadlandClockwise = not self.islandHeadlandClockwise
     end
     self:enrichWaypointData()
     CpUtil.debugVehicle(CpDebug.DBG_COURSES, self.vehicle, 'Course reversed')
@@ -1589,6 +1607,8 @@ function Course:saveToXml(courseXml, courseKey)
     CpUtil.setXmlValue(courseXml, courseKey .. '#headlandClockwise', self.headlandClockwise)
     CpUtil.setXmlValue(courseXml, courseKey .. '#islandHeadlandClockwise', self.islandHeadlandClockwise)
     courseXml:setValue(courseKey .. '#wasEdited', self.editedByCourseEditor)
+    CpUtil.setXmlValue(courseXml, courseKey .. '#demandScope', self.cpDemandScope)
+    CpUtil.setXmlValue(courseXml, courseKey .. '#fieldGenerated', self.cpFieldGenerated)
     CpUtil.setXmlValue(courseXml, courseKey .. '#compacted', self.compacted)
     if self.nVehicles > 1 then
         self.multiVehicleData:setXmlValue(courseXml, courseKey, self.compacted)
@@ -1610,6 +1630,8 @@ function Course.createFromXml(vehicle, courseXml, courseKey)
     course.headlandClockwise = courseXml:getValue(courseKey .. '#headlandClockwise')
     course.islandHeadlandClockwise = courseXml:getValue(courseKey .. '#islandHeadlandClockwise')
     course.editedByCourseEditor = courseXml:getValue(courseKey .. '#wasEdited', false)
+    course.cpDemandScope = courseXml:getValue(courseKey .. '#demandScope')
+    course.cpFieldGenerated = courseXml:getValue(courseKey .. '#fieldGenerated', false)
     course.compacted = courseXml:getValue(courseKey .. '#compacted', false)
     if course.nVehicles == 1 then
         -- for multi-vehicle courses, we load the multi-vehicle data and restore the current course
@@ -1637,6 +1659,7 @@ function Course:writeStream(vehicle, streamId, connection)
     CpUtil.streamWriteBool(streamId, self.islandHeadlandClockwise)
     streamWriteInt32(streamId, #self.waypoints or 0)
     streamWriteBool(streamId, self.editedByCourseEditor)
+    streamWriteUIntN(streamId, self.cpDemandScope or 0, 2)
     for i, p in ipairs(self.waypoints) do
         p:writeStream(streamId)
     end
@@ -1655,6 +1678,8 @@ function Course.createFromStream(vehicle, streamId, connection)
     course.islandHeadlandClockwise = CpUtil.streamReadBool(streamId)
     local numWaypoints = streamReadInt32(streamId)
     course.editedByCourseEditor = streamReadBool(streamId)
+    local scope = streamReadUIntN(streamId, 2)
+    if scope > 0 then course.cpDemandScope = scope end
     for ix = 1, numWaypoints do
         table.insert(course.waypoints, Waypoint.createFromStream(streamId, ix))
     end

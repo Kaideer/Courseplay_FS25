@@ -39,10 +39,11 @@
     <text name="CP_fieldWorkJobParameters_parkPosition_title" text="Parking position:"/>
     <text name="CP_fieldWorkJobParameters_subTitle_startAt" text="Start at:"/>
     <text name="CP_fieldWorkJobParameters_startAt_title" text="Start at:"/>
-    <text name="CP_fieldWorkJobParameters_startAt_tooltip" text="Where to start field work."/>
+    <text name="CP_fieldWorkJobParameters_startAt_tooltip" text="Choose where to start. After loading a save, start Smart resume to recheck the original area and work only unfinished sections and gaps. No new course is required."/>
     <text name="CP_fieldWorkJobParameters_startAt_nearest" text="nearest waypoint"/>
     <text name="CP_fieldWorkJobParameters_startAt_first" text="first waypoint"/>
-    <text name="CP_fieldWorkJobParameters_startAt_last" text="last waypoint"/>
+    <text name="CP_fieldWorkJobParameters_startAt_last" text="last worked waypoint"/>
+    <text name="CP_fieldWorkJobParameters_startAt_smartResume" text="Smart resume"/>
     <text name="CP_fieldWorkJobParameters_startAt_bunkerSilo" text="Bunker silo mode"/>
     <text name="CP_fieldWorkJobParameters_startAt_siloLoader" text="Silo load mode"/>
     <text name="CP_fieldWorkJobParameters_startAt_unload" text="unload combine"/>
@@ -119,6 +120,87 @@
     <text name="CP_ai_messageError" text="AI worker %s has stopped work unexpectedly - left the course!"/>
     <text name="CP_ai_messageErrorWrongBaleWrapType" text="AI worker %s has stopped work unexpectedly - no bales of selected type found!"/>
     <text name="CP_ai_messageErrorNoPathFound" text="AI worker %s has stopped work unexpectedly - no path found!"/>
+    <text name="CP_ai_messageWorkIncomplete" text="AI worker %s stopped with unverified work remaining. Check the field edges."/>
+    <text name="CP_coverage_show" text="Show coverage preview"/>
+    <text name="CP_coverage_hide" text="Hide coverage preview"/>
+    <text name="CP_coverage_legend" text="Work preview · Grid cells"/>
+    <text name="CP_coverage_drawing" text="Preparing coverage preview…"/>
+    <text name="CP_coverage_covered" text="Expected coverage"/>
+    <text name="CP_coverage_overlap" text="Overlap"/>
+    <text name="CP_coverage_missed" text="Predicted gap"/>
+    <text name="CP_coverage_blocked" text="Blocked / excluded"/>
+    <text name="CP_coverage_unknown" text="Field state unknown"/>
+    <text name="CP_coverage_reason_crop" text="Protected crop"/>
+    <text name="CP_coverage_reason_permission" text="No permission to work here"/>
+    <text name="CP_coverage_reason_obstacle" text="Physical obstruction"/>
+    <text name="CP_coverage_noDemand" text="No work needed in this area"/>
+    <text name="CP_coverage_cropProtected" text="The selected operation would affect a protected crop. Check the crop stage and implement."/>
+    <text name="CP_fieldwork_unverified" text="Work stopped. Courseplay could not verify the implement, ground access or clearance. Check the equipment and field."/>
+    <text name="CP_fieldwork_noAccess" text="Work stopped. This farm does not have permission for this operation here. Check land access and contracts."/>
+    <text name="CP_coverage_reason_budget" text="Touch-up planning limit reached"/>
+    <text name="CP_coverage_reason_blocked" text="Safety or access restrictions"/>
+    <text name="CP_coverage_reason_unsupported" text="No safe touch-up with this tool"/>
+    <text name="CP_coverage_reason_unknown" text="Field or tool data unverified"/>
+    <text name="CP_coverage_reason_restricted" text="Limited to the selected area"/>
+    <text name="CP_coverage_unreachable" text="No safe touch-up"/>
+    <text name="CP_coverage_course" text="Course and touch-up lines"/>
+    <text name="CP_coverage_review" text="Some areas need a field check"/>
+    <text name="CP_coverage_estimate" text="Estimate only. Verify on the field."/>
+    <text name="CP_coverage_overview" text="Overview · Zoom in for detail"/>
+    <text name="CP_coverage_missing" text="No current preview for this course. Generate a course with the current equipment and settings."/>
+    <text name="CP_coverage_partial" text="The preview shows gaps or uncertain areas. Courseplay will check field conditions after work starts and flag any areas it cannot safely touch up."/>
+    <text name="CP_coverage_progress" text="Checking expected coverage (%d%%). Press Back to cancel."/>
+    <text name="CP_coverage_cancelled" text="Coverage check cancelled."/>
+    <text name="CP_coverage_timeout" text="Course generation timed out. The scan was cancelled. Check the field boundary and implement settings."/>
+    <text name="CP_coverage_incomplete" text="Some of the original work area remains unverified. No safe touch-up is available. Check the field and equipment."/>
+    <text name="CP_coverage_folded" text="Implement folded. Verify the estimate after unfolding."/>
+    <text name="CP_coverage_reference" text="Implement folded. The estimate uses its last unfolded measurements."/>
+    <text name="CP_coverage_refresh" text="Equipment changed. Updating the coverage estimate."/>
+    <text name="CP_coverage_reason_folded" text="Unfold to check coverage"/>
+    <text name="CP_coverage_reason_reference" text="Based on last unfolded geometry"/>
+    <text name="CP_route_island" text="The rig may cross an island near waypoint %d. Check the course before starting."/>
+    <text name="CP_route_obstacle" text="A fixed obstacle intersects the predicted path near waypoint %d. Check the route before starting."/>
+    <text name="CP_route_review" text="Turn clearance near waypoint %d is uncertain. The worker will recheck on approach."/>
+    <text name="CP_coverage_unavailable" text="The implement work areas or field boundary could not be verified. The preview may show unknown areas or be unavailable. Coverage is unconfirmed."/>
+    <text name="CP_coverage_makeup_start" text="Starting automatic touch-up in reviewed area %d."/>
+    <text name="CP_demand_checking" text="Checking work needs. Press Back to cancel."/>
+    <text name="CP_demand_progress" text="Checking work needs (%d%%). Press Back to cancel."/>
+    <text name="CP_demand_cancelled" text="Work scan cancelled."/>
+    <text name="CP_demand_unsupported" text="This implement or operation does not support demand checks. Full-field work was not selected."/>
+    <text name="CP_demand_precision" text="With Precision Farming, the need for this operation cannot be verified reliably. Full-field work was not selected."/>
+    <text name="CP_demand_material" text="Check the material and fill type for the current implement, then scan again."/>
+    <text name="CP_demand_unknown" text="Work needs could not be verified. The work area was not expanded."/>
+    <text name="CP_demand_changed" text="The field, equipment or settings changed. Scan again."/>
+    <text name="CP_demand_blocked" text="Cannot work safely. Check field access, crop stage, tool mode and clearance."/>
+    <text name="CP_demand_empty" text="No work of this type was found in the selected area."/>
+    <text name="CP_demand_invalid" text="Invalid field or equipment data. Cannot generate a course for the selected work."/>
+    <text name="CP_demand_noHistory" text="No usable record for this field and equipment was found in this session or save. Touch-up only will not search elsewhere."/>
+    <text name="CP_resume_missing" text="No usable resume record was found, or the original course was replaced. Check the vehicle and course."/>
+    <text name="CP_resume_incompatible" text="The operation, field or equipment does not match the original job. Smart resume stopped and kept the original record."/>
+    <text name="CP_resume_uncertain" text="Field conditions changed or some areas could not be verified. Smart resume stopped and kept the record. Check the field."/>
+    <text name="CP_resume_empty" text="The original work area has been checked. No work remains."/>
+    <text name="CP_resume_checking" text="Checking unfinished sections and gaps. Dismiss the AI worker to cancel."/>
+    <text name="CP_resume_partial" text="Resuming only the sections that can be worked safely. Other areas remain on record. Check field conditions and equipment."/>
+    <text name="CP_resume_cancelled" text="Smart resume has not started. Select Smart resume as the starting point and hire the AI worker."/>
+    <text name="CP_resume_timeout" text="Smart resume timed out. The record was kept. Check the field and equipment, then try again."/>
+    <text name="CP_demand_tooLarge" text="The selected area exceeds the scan limit. Try a smaller area."/>
+    <text name="CP_demand_incomplete" text="Work could not be verified in some areas. Check the field and scan again."/>
+    <text name="CP_demand_multiplayer" text="This work scope is unavailable in the current multiplayer session. Full-field work was not selected."/>
+    <text name="CP_demand_special" text="This course type does not support selective work or touch-ups. Full-field work was not selected."/>
+    <text name="CP_demand_rescan" text="Scan again and generate a course for the current field and equipment."/>
+    <text name="CP_demand_partial" text="Only eligible sections were loaded. Check field conditions and the implement, then scan again for excluded areas."/>
+    <text name="CP_demand_makeupFailed" text="No safe touch-up course could be planned for the remaining areas. Check the field and equipment."/>
+    <text name="CP_demand_invalidCourse" text="The current course does not match the selected work scope. Generate a new course."/>
+    <text name="CP_demand_conditionsChanged" text="AI worker %s stopped because working conditions changed. Scan again."/>
+    <text name="CP_demand_remaining" text="AI worker %s stopped. Some areas still need work or could not be verified. Check the field and scan again."/>
+    <text name="CP_demand_completed" text="AI worker %s confirmed that no work remains in the selected area."/>
+    <text name="CP_fieldwork_route_clearance_warning" text="Limited clearance near waypoint %d. The worker will check again on approach."/>
+    <text name="CP_fieldwork_unfinished" text="Coverage could not be confirmed for %d sections. Check them before continuing."/>
+    <text name="CP_fieldwork_makeup_start" text="Planning a cleanup pass near original waypoint %d."/>
+    <text name="CP_fieldwork_makeup_done" text="The working tool has passed over all recorded gaps."/>
+    <text name="CP_fieldwork_finish_blocked" text="Blocked while finishing near waypoint %d. Raising tools and replanning."/>
+    <text name="CP_fieldwork_boundary_unsafe" text="A safe approach at the field edge could not be verified. Work stopped and progress was kept. Check for obstacles."/>
+    <text name="CP_fieldwork_corner_incomplete" text="Work stopped. Some areas along the outside of the bend still need to be checked."/>
     <text name="CP_ai_messageErrorGroundUnloadNotSupported" text="AI worker %s has stopped work unexpectedly - unloading on the field not possible!"/>
     <text name="CP_ai_messageErrorCutterNotSupported" text="AI worker %s has stopped work unexpectedly - attaching of the header is impossible!"/>
     <text name="CP_ai_messageErrorAutomaticCutterAttachNotActive" text="AI worker %s has stopped work unexpectedly - automatic cutter attach disabled!"/>
@@ -195,15 +277,20 @@
     <text name="CP_vehicle_setting_returnToStart_title" text="Return to starting point"/>
     <text name="CP_vehicle_setting_returnToStart_tooltip" text="Return to starting point after finished fieldwork."/>
     <text name="CP_vehicle_setting_raiseImplementLate_title" text="Raise tools"/>
-    <text name="CP_vehicle_setting_raiseImplementLate_tooltip" text="Raise tools early or late at the start of a turn."/>
+    <text name="CP_vehicle_setting_raiseImplementLate_tooltip" text="Smart uses coverage and turning space to time the lift. Early uses the front of the work area, Late the rear. Collision checks and safe stops remain active."/>
+    <text name="CP_vehicle_setting_raiseImplementLate_smart" text="Smart"/>
     <text name="CP_vehicle_setting_raiseImplementLate_early" text="early"/>
     <text name="CP_vehicle_setting_raiseImplementLate_late" text="late"/>
     <text name="CP_vehicle_setting_lowerImplementEarly_title" text="Lower tools"/>
-    <text name="CP_vehicle_setting_lowerImplementEarly_tooltip" text="Lower tools early or late at the end of a turn."/>
+    <text name="CP_vehicle_setting_lowerImplementEarly_tooltip" text="Smart uses the approach and lowering time. Early uses the front of the work area, Late the rear. All modes require alignment and retain collision checks and safe stops."/>
+    <text name="CP_vehicle_setting_lowerImplementEarly_smart" text="Smart"/>
     <text name="CP_vehicle_setting_lowerImplementEarly_early" text="early"/>
     <text name="CP_vehicle_setting_lowerImplementEarly_late" text="late"/>
-    <text name="CP_vehicle_setting_turnOnField_title" text="Only turning on the field"/>
-    <text name="CP_vehicle_setting_turnOnField_tooltip" text="Only turning on the field. Not possible with all tools. If turned off, the tool won't drive in reverse."/>
+    <text name="CP_vehicle_setting_turnOnField_title" text="Turning boundary"/>
+    <text name="CP_vehicle_setting_turnOnField_tooltip" text="Smart prefers on-field turns and allows a short swing outside only after checking clearance. All modes retain collision checks and leave the work area unchanged."/>
+    <text name="CP_vehicle_setting_turnOnField_smart" text="Smart (recommended)"/>
+    <text name="CP_vehicle_setting_turnOnField_strict" text="On field only"/>
+    <text name="CP_vehicle_setting_turnOnField_outside" text="Allow off-field turns"/>
     <text name="CP_vehicle_setting_restartCourseAtEnd_title" text="Restart course at the end"/>
     <text name="CP_vehicle_setting_restartCourseAtEnd_tooltip" text="Restart the fieldwork course at the 1st waypoint."/>
     <text name="CP_vehicle_setting_avoidFruit_title" text="Avoid driving in fruit"/>
@@ -294,6 +381,11 @@
     <text name="CP_vehicle_courseGeneratorSetting_subTitle_headland" text="Settings headland"/>
     <text name="CP_vehicle_courseGeneratorSetting_subTitle_center" text="Settings center"/>
     <text name="CP_vehicle_courseGeneratorSetting_subTitle_island" text="Settings island"/>
+    <text name="CP_vehicle_courseGeneratorSetting_workScope_title" text="Work scope"/>
+    <text name="CP_vehicle_courseGeneratorSetting_workScope_tooltip" text="Work the full course or select sections by current field and tool conditions. Touch-up only checks possible gaps from this vehicle’s last job, including verified records from a saved game."/>
+    <text name="CP_vehicle_courseGeneratorSetting_workScope_full" text="Full field"/>
+    <text name="CP_vehicle_courseGeneratorSetting_workScope_demand" text="As needed"/>
+    <text name="CP_vehicle_courseGeneratorSetting_workScope_makeup" text="Touch-up only"/>
     <text name="CP_vehicle_courseGeneratorSetting_workWidth_title" text="Work width"/>
     <text name="CP_vehicle_courseGeneratorSetting_workWidth_tooltip" text="Working width. Value: 0 - 55"/>
     <text name="CP_vehicle_courseGeneratorSetting_autoHeadlandCount_title" text="Headland count mode"/>

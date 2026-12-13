@@ -33,6 +33,8 @@ function CpCourseManager.registerXmlSchemaValues(schema,baseKey)
     schema:register(XMLValueType.BOOL, baseKey .. "#headlandClockwise", "Headlands are clockwise.")
     schema:register(XMLValueType.BOOL, baseKey .. "#islandHeadlandClockwise", "Headlands around islands are clockwise.")
     schema:register(XMLValueType.BOOL, baseKey .. "#wasEdited", "Was the course edited by the course editor.")
+    schema:register(XMLValueType.INT, baseKey .. "#demandScope", "Live field-state scope. Re-scan after loading.")
+    schema:register(XMLValueType.BOOL, baseKey .. "#fieldGenerated", "Whether this course was generated for a field.")
     schema:register(XMLValueType.BOOL, baseKey .. "#compacted", "Rows are compacted, only start and end is saved.")
     Waypoint.registerXmlSchema(schema, baseKey)
     Course.MultiVehicleData.registerXmlSchema(schema, baseKey)
@@ -49,6 +51,7 @@ function CpCourseManager.initSpecialization()
     schema:register(XMLValueType.INT, key .. "#rememberedWpIx", "Last waypoint driven with the saved course.")
     --- Saves the assigned courses id.
     schema:register(XMLValueType.INT, key .. "#assignedCoursesID", "Assigned Courses id.")
+    schema:register(XMLValueType.STRING, key .. "#resumeKey", "Fieldwork checkpoint belonging to this vehicle")
 end
 
 function CpCourseManager.register(typeManager,typeName,specializations)
@@ -142,6 +145,7 @@ function CpCourseManager:onPostLoad(savegame)
     local baseKey = savegame.key..CpCourseManager.KEY
     self:rememberCpLastWaypointIx(savegame.xmlFile:getValue(baseKey.."#rememberedWpIx"))
     local id = savegame.xmlFile:getValue(baseKey.."#assignedCoursesID")
+    CpCourseManager.getSpec(self).resumeKey = savegame.xmlFile:getValue(baseKey.."#resumeKey")
     g_assignedCoursesManager:loadAssignedCoursesByVehicle(self, id)
 end
 
@@ -165,6 +169,10 @@ function CpCourseManager:loadAssignedCourses(xmlFile, baseKey, noEventSend, name
 end
 
 function CpCourseManager:saveToXMLFile(xmlFile, baseKey, usedModNames)
+    local course = CpCourseManager.getSpec(self).courses[1]
+    if course and course.cpResume then
+        xmlFile:setValue(baseKey.."#resumeKey", course.cpResume.meta.id)
+    end
     local ix = self:getCpLastRememberedWaypointIx()
     if ix then
         xmlFile:setValue(baseKey.."#rememberedWpIx",ix)
@@ -243,8 +251,22 @@ end
 ---@return Course
 function CpCourseManager:getFieldWorkCourse()
     local spec = CpCourseManager.getSpec(self) 
+    if spec.resumeCourse then return spec.resumeCourse end
     --- TODO: For now only returns the first course.
     return spec.courses and spec.courses[1]
+end
+
+-- A smart job borrows the display and navigation cursor. Save/copy the
+-- assignment independently so cancellation can never replace its work lines.
+function CpCourseManager.setResumeCourse(vehicle, course)
+    local spec = CpCourseManager.getSpec(vehicle)
+    spec.resumeCourse = course
+    local shown = course or spec.courses[1]
+    if shown and g_client then
+        spec.coursePlot:setWaypoints(shown.waypoints)
+        spec.courseDisplay:setCourse(shown)
+        vehicle:updateCpCourseDisplayVisibility()
+    end
 end
 
 function CpCourseManager:getCourses()
@@ -304,6 +326,8 @@ end
 
 function CpCourseManager:onCpCourseChange(newCourse,noEventSend)
     local spec = CpCourseManager.getSpec(self) 
+    spec.resumeCourse = nil
+    CpDemandSession.assignmentChanged(self)
     if newCourse then
         -- we have course, show the course plot on the AI helper screen
         spec.coursePlot:setWaypoints(newCourse.waypoints)
@@ -432,6 +456,9 @@ function CpCourseManager:cpReverseCurrentCourse(noEventSend)
     ---@type Course
     local course = spec.courses[1]
     if course then
+        course.cpResume = nil
+        spec.resumeCourse = nil
+        CpDemandSession.assignmentChanged(self)
         course:reverse()
         spec.coursePlot:setWaypoints(course.waypoints)
         spec.coursePlot:setVisible(true)

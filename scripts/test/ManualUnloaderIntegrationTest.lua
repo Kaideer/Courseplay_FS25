@@ -7,6 +7,7 @@ g_currentMission={getHasPlayerPermission=function() return true end}
 ImplementUtil={isChopper=function(object) return object.chopper end}
 AIFieldWorker={}
 Utils={overwrittenFunction=function(original) return original end}
+dofile('scripts/field/CpDemandSession.lua')
 dofile('scripts/specializations/CpAIFieldWorker.lua')
 local tests=0
 local function test(name,callback)

@@ -154,10 +154,10 @@ function Block:getPath()
 end
 
 ---@param circle boolean when true, make a full circle on the other polygon, else just go around and continue
-function Block:bypassSmallIsland(islandHeadlandPolygon, circle)
+function Block:bypassSmallIsland(islandHeadlandPolygon, circle, guardPolygon)
     local thisIslandCircled = not circle
     for _, row in ipairs(self.rowsInWorkSequence) do
-        thisIslandCircled = row:bypassSmallIsland(self.context, islandHeadlandPolygon, 1, not thisIslandCircled) or thisIslandCircled
+        thisIslandCircled = row:bypassSmallIsland(self.context, islandHeadlandPolygon, 1, not thisIslandCircled, guardPolygon) or thisIslandCircled
         -- make sure all new bypass waypoints have the proper attributes
         row:setAllAttributes()
     end

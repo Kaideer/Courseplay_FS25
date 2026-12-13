@@ -58,7 +58,8 @@ function PathfinderConstraints:init(context)
     self.vehicle = context._vehicle
     self.turnRadius = AIUtil.getTurningRadius(context._vehicle) or 10
     self.vehicleData = PathfinderUtil.VehicleData(context._vehicle, true, 0.25)
-    self.trailerHitchLength = AIUtil.getTowBarLength(context._vehicle) or 3
+    local towBarLength = AIUtil.getTowBarLength(context._vehicle)
+    self.trailerHitchLength = (towBarLength and towBarLength > 0.01) and towBarLength or 3
     self.collisionDetector = PathfinderCollisionDetector(context._vehicle, context._vehiclesToIgnore, context._objectsToIgnore, context._collisionMask)
     self.maxFruitPercent = context._maxFruitPercent
     self.offFieldPenalty = context._offFieldPenalty
@@ -70,6 +71,7 @@ function PathfinderConstraints:init(context)
     self.preferredPath = context._preferredPath
     self.preferredPathAffinitySquared = PathfinderContext.preferredPathAffinity * PathfinderContext.preferredPathAffinity
     self.ignoreTrailerAtStartRange = context._ignoreTrailerAtStartRange or 0
+    self.boundaryGuard = context._boundaryGuard
     self.initialMaxFruitPercent = self.maxFruitPercent
     self.initialOffFieldPenalty = self.offFieldPenalty
     self.strictMode = false
@@ -93,10 +95,9 @@ function PathfinderConstraints:resetCounts()
     self.preferredPathPenaltyCount = 0
 end
 
---- Calculate penalty for this node. The penalty will be added to the cost of the node. This allows for
---- obstacle avoidance or forcing the search to remain in certain areas.
+--- Calculate position-only (2D) penalty for this node, safe to cache per grid cell.
 ---@param node State3D
-function PathfinderConstraints:getNodePenalty(node)
+function PathfinderConstraints:getStaticNodePenalty(node)
     local penalty = 0
     -- not on any field
     local offFieldPenalty = self.offFieldPenalty
@@ -119,7 +120,7 @@ function PathfinderConstraints:getNodePenalty(node)
         self.offFieldPenaltyNodeCount = self.offFieldPenaltyNodeCount + 1
         node.offField = true
     end
-    if not offField then
+    if not offField and self.maxFruitPercent < math.huge then
         local hasFruit, fruitValue = PathfinderUtil.hasFruit(node.x, -node.y, 4, 4, self.areaToIgnoreFruit)
         if hasFruit and fruitValue > self.maxFruitPercent then
             penalty = penalty + fruitValue / 2
@@ -133,6 +134,27 @@ function PathfinderConstraints:getNodePenalty(node)
     penalty = penalty + self:calculatePreferredPathPenalty(node)
     self.totalNodeCount = self.totalNodeCount + 1
     return penalty * self.penaltyFactor
+end
+
+--- Calculate heading/trailer-dependent boundary guard penalty (must NOT be cached by 2D cell alone).
+---@param node State3D
+function PathfinderConstraints:getHeadingNodePenalty(node)
+    if self.boundaryGuard then
+        local check = self.boundaryGuard.checkPoseCoarse or self.boundaryGuard.checkPose
+        if check(self.boundaryGuard, node) ~= true then
+            self.offFieldPenaltyNodeCount = self.offFieldPenaltyNodeCount + 1
+            node.offField = true
+            return math.max(self.offFieldPenalty * 5, 500) * self.penaltyFactor
+        end
+    end
+    return 0
+end
+
+--- Calculate penalty for this node. The penalty will be added to the cost of the node. This allows for
+--- obstacle avoidance or forcing the search to remain in certain areas.
+---@param node State3D
+function PathfinderConstraints:getNodePenalty(node)
+    return self:getStaticNodePenalty(node) + self:getHeadingNodePenalty(node)
 end
 
 --- Calculate penalty for this node based on the preferred path. The penalty will be negative to
@@ -168,24 +190,43 @@ end
 --- However, we are more relaxed here and allow the double amount of fruit as being too restrictive here means
 --- that analytic paths are almost always invalid when they go near the fruit. Since analytic paths are only at the
 --- beginning at the end of the course and mostly curves, it is no problem getting closer to the fruit than otherwise
-function PathfinderConstraints:isValidAnalyticSolutionNode(node, log)
-    local hasFruit, fruitValue = PathfinderUtil.hasFruit(node.x, -node.y, 3, 3, self.areaToIgnoreFruit)
-    local analyticLimit = self.maxFruitPercent * 2
-    if hasFruit and fruitValue > analyticLimit then
-        if log then
-            self.logger:debug(self.vehicle, 'isValidAnalyticSolutionNode: fruitValue %.1f, max %.1f @ %.1f, %.1f',
-                    fruitValue, analyticLimit, node.x, -node.y)
+function PathfinderConstraints:isValidAnalyticSolutionNode(node, log, ignoreTrailer, skipCoarse)
+    if self.maxFruitPercent < math.huge then
+        local hasFruit, fruitValue = PathfinderUtil.hasFruit(node.x, -node.y, 3, 3, self.areaToIgnoreFruit)
+        local analyticLimit = self.maxFruitPercent * 2
+        if hasFruit and fruitValue > analyticLimit then
+            if log then
+                self.logger:debug(self.vehicle, 'isValidAnalyticSolutionNode: fruitValue %.1f, max %.1f @ %.1f, %.1f',
+                        fruitValue, analyticLimit, node.x, -node.y)
+            end
+            return false
         end
+    end
+    -- When a strict/smart boundary guard or strong off-field penalty is active,
+    -- never short-circuit Hybrid A* with an out-of-bounds analytic Dubins loop.
+    if self.boundaryGuard then
+        local pose = ignoreTrailer and { x = node.x, y = node.y, t = node.t, tTrailer = node.t } or node
+        if not skipCoarse and self.boundaryGuard.checkPoseCoarse and self.boundaryGuard:checkPoseCoarse(pose) ~= true then
+            return false
+        end
+        if self.boundaryGuard:checkPose(pose) ~= true then
+            return false
+        end
+    end
+    if (not self.boundaryGuard or self.boundaryGuard.mode == 'outside') and
+            (self.offFieldPenalty or 0) >= 50 and
+            (self.areaToIgnoreOffFieldPenalty == nil or not self.areaToIgnoreOffFieldPenalty:contains(node.x, -node.y)) and
+            not CpFieldUtil.isOnField(node.x, -node.y) then
         return false
     end
     -- off field nodes are always valid (they have a penalty) as we may need to make bigger loops to
     -- align properly with our target and don't want to restrict ourselves too much
-    return self:isValidNode(node, false, true)
+    return self:isValidNode(node, ignoreTrailer == true, true)
 end
 
 -- A helper node to calculate world coordinates
 local function ensureHelperNode()
-    if not PathfinderUtil.helperNode then
+    if not PathfinderUtil.helperNode or (entityExists and not entityExists(PathfinderUtil.helperNode)) then
         PathfinderUtil.helperNode = CpUtil.createNode('pathfinderHelper', 0, 0, 0)
     end
 end

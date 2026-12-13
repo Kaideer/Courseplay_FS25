@@ -161,6 +161,7 @@ end
 ---@return boolean|nil direction is forwards if true or nil
 ---@return number maximum speed adjusted to slow down (or 0 to stop) when obstacles are ahead, otherwise maxSpeed
 function ProximityController:getDriveData(maxSpeed, moveForwards)
+    self.lastContact = nil
     local d, vehicle, object, range, deg, dAvg, hitTerrain = math.huge, nil, nil, 10, 0, 0, false
     local pack = moveForwards and self.forwardLookingProximitySensorPack or self.backwardLookingProximitySensorPack
     if pack then
@@ -182,6 +183,12 @@ function ProximityController:getDriveData(maxSpeed, moveForwards)
         end 
     end
 
+    -- Share only accepted hits after own implements and ignored objects were
+    -- filtered. The motion guard must never rely on a stale STOP state.
+    if d < range then
+        self.lastContact = { distance = d, vehicle = vehicle, object = object,
+                stopped = d < self.stopThreshold:get(), time = g_time, forward = moveForwards }
+    end
     local normalizedD = d / (range - self.stopThreshold:get())
     if d < self.stopThreshold:get() then
         -- too close, stop

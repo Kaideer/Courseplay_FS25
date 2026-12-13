@@ -4,6 +4,7 @@ CpAITaskFieldWork = CpObject(CpAITask)
 
 function CpAITaskFieldWork:reset()
 	self.startPosition = nil
+    self.resumeIdleMs = 0
 	self.waitingForRefillingActive = false
 	CpAITask.reset(self)
 end
@@ -22,7 +23,29 @@ function CpAITaskFieldWork:setWaitingForRefillingActive()
 end
 
 function CpAITaskFieldWork:update(dt)
+    if self.invalidResume then
+        self.vehicle:stopCurrentAIJob(AIMessageCpDemandChanged.new())
+        return
+    end
     local strategy = self.vehicle.spec_cpAIFieldWorker.driveStrategy
+    if self.isServer and strategy and self.job.smartResumeActive then
+        -- Cover preparation and material controllers which may never reach
+        -- the normal approach watchdog. Deliberate holds and batched final
+        -- ground verification have their own separate lifetime.
+        if self.waitingForRefillingActive or strategy.frozen or strategy:isBeingHeld() or
+                strategy.state == strategy.states.DEMAND_CHECK or
+                strategy.state == strategy.states.WAITING_FOR_WEATHER or
+                (strategy.states.WAITING_FOR_UNLOAD and strategy.state == strategy.states.WAITING_FOR_UNLOAD) or
+                not AIUtil.isStopped(self.vehicle) then
+            self.resumeIdleMs = 0
+        else
+            self.resumeIdleMs = (self.resumeIdleMs or 0) + dt
+            if self.resumeIdleMs > 120000 then
+                self.vehicle:stopCurrentAIJob(AIMessageCpErrorNoPathFound.new())
+                return
+            end
+        end
+    end
     if self.isServer and strategy and not self.waitingForRefillingActive and
         not strategy.aiWorkStartCancelled and strategy:getIsMaterialCheckActive() and
         strategy:getIsRequiredMaterialMissing() then
@@ -101,6 +124,10 @@ end
 
 --- Makes sure the cp fieldworker gets started.
 function CpAITaskFieldWork:start()
+    self.resumeIdleMs = 0
+    local hasVines = self.isServer and self.startPosition and
+            g_vineScanner:hasVineNodesCloseBy(self.startPosition.x, self.startPosition.z)
+    if not CpAITaskSmartResume.checkHandoff(self, hasVines) then return end
 	self:debug("Field work task started.")
 	local spec = self.vehicle.spec_aiFieldWorker
 	spec.isActive = true
@@ -123,7 +150,7 @@ function CpAITaskFieldWork:start()
 			spec.driveStrategies = {}
 		end
 		local cpDriveStrategy
-		if self.startPosition and g_vineScanner:hasVineNodesCloseBy(self.startPosition.x, self.startPosition.z) then
+		if hasVines then
 			--- Checks if there are any vine nodes close to the starting point.
 			self:debug('Found a vine course, install CP vine fieldwork drive strategy for it')
 			cpDriveStrategy = AIDriveStrategyVineFieldWorkCourse(self, self.job)
@@ -156,6 +183,10 @@ function CpAITaskFieldWork:start()
 end
 
 function CpAITaskFieldWork:stop(wasJobStopped)
+    if self.invalidResume then
+        CpAITask.stop(self, wasJobStopped)
+        return
+    end
 	local strategy = self.vehicle.spec_cpAIFieldWorker.driveStrategy
 	if strategy then
 		strategy:cancelAIWorkStart()

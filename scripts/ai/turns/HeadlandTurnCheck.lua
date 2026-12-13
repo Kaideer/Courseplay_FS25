@@ -1,95 +1,139 @@
 --- Clearance for a single field-perimeter maneuver. The reverse driver follows
 --- a node on the tool, while the collision model expects the tractor position.
 --- Keep the actual tractor legs separately from PPC's extended waypoints.
-CpHeadlandTurnCheck = CpObject()
+CpHeadlandTurnCheck = CpObject(CpRigSweep)
 
-function CpHeadlandTurnCheck:init(vehicle, stayOnField)
-    self.vehicle = vehicle
-    self.stayOnField = stayOnField
-    self.constraints = PathfinderConstraints(PathfinderContext(vehicle))
-    self.samples = 0
+function CpHeadlandTurnCheck:init(vehicle, stayOnField, driveStrategy)
+    self.driveStrategy = driveStrategy
+    CpRigSweep.init(self, vehicle, stayOnField)
+    self:refreshLowerCheck()
 end
 
-local function finite(v)
-    return v and v > -math.huge and v < math.huge
-end
-
---- Check a segment at intervals of at most one metre. Bound the work even if
---- a malformed saved corner or an extreme radius produces a very long leg.
-function CpHeadlandTurnCheck:checkSegment(start, x, z, forward, firstRetreat)
-    if not finite(x) or not finite(z) or not finite(start.x) or not finite(start.y) then
-        return nil
+function CpHeadlandTurnCheck:refreshLowerCheck()
+    local arcs = self.driveStrategy and self.driveStrategy.fieldArcs
+    if arcs and arcs.makeLowerContactCheck then
+        self.lowerCheck = arcs:makeLowerContactCheck(self)
+    else
+        self.lowerCheck = nil
     end
-    local dx, dy = x - start.x, -z - start.y
-    local distance = math.sqrt(dx * dx + dy * dy)
-    local n = math.max(1, math.ceil(distance))
-    self.samples = self.samples + n
-    if self.samples > 384 then return nil end
-    local t = forward and distance > 0.001 and math.atan2(dy, dx) or start.t
-    local hitch = math.max(0.1, self.constraints.trailerHitchLength)
-    local previous = start
-    -- A late lift can leave the tractor beyond the line before the maneuver
-    -- even starts. Only permit a straight return through the same field edge.
-    local returning = firstRetreat and not forward and self.stayOnField and not CpFieldUtil.isOnField(start.x, -start.y)
+end
+
+function CpHeadlandTurnCheck:refreshSweep()
+    -- Keep the maneuver's tractor legs, refresh only the measured bodies.
+    CpRigSweep.init(self, self.vehicle, self.stayOnField)
+    self:refreshLowerCheck()
+end
+
+function CpHeadlandTurnCheck:checkLowerPose(pose)
+    if not self.lowerCheck then return true end
+    return self.lowerCheck(pose)
+end
+
+-- Choose the last leg before rejecting a blocked full entry. A shortened
+-- pose is allowed only if the active tool's entire swath supports it.
+function CpHeadlandTurnCheck:selectEntry(pose, candidate)
+    local entry = candidate or self.legs.entry
+    entry.plannedBlockedExcess = nil
+    entry.plannedBlockedHit = nil
+    local shift, hit, required = CpSmartTurnEntry.select(self, pose, entry.full, entry.yaw, entry.maximum)
+    entry.required = required
+    if not shift then
+        self.lastEntryHit = hit
+        return false
+    end
+    entry.selected = shift
+    self.lastEntryHit = nil
+    return true
+end
+
+-- Re-verify the complete reverse leg (including rear-boundary sway and the
+-- physical-obstacle sensor reserve) up to an explicit bounded shortening limit.
+function CpHeadlandTurnCheck:selectEntryWithin(pose, entry, limit)
+    local target = entry or (self.legs and self.legs.entry)
+    if not pose or not target then return nil, {kind = 'unknown', reason = 'missing entry'} end
+    local shift, hit, required = CpSmartTurnEntry.select(self, pose, target.full, target.yaw, limit)
+    if not shift then
+        self.lastEntryHit = hit
+        return nil, hit, required
+    end
+    self.lastEntryHit = nil
+    return shift
+end
+
+-- The approach, arc and original pull have already passed in this update.
+-- Extend that same straight line, retaining the actual articulated pose.
+-- Verify braking room separately and start the reverse at the intended stop.
+function CpHeadlandTurnCheck:extendExit(entry, extra)
+    local origin, start = self.legs.pullAhead, self.pullPose
+    if not start or not origin or extra < 2.5 or extra > 5 then return false end
+    local dx, dz = math.sin(entry.yaw), math.cos(entry.yaw)
+    local x, z = origin.x + extra*dx, origin.z + extra*dz
+    local pose, n = start, math.ceil(extra / TurnManeuver.wpDistance)
     for i = 1, n do
-        local pose = State3D(start.x + dx * i / n, start.y + dy * i / n, t)
-        pose.d = start.d + distance * i / n
-        if forward then
-            pose:setTrailerHeading(previous:getNextTrailerHeading(distance / n, hitch))
-        else
-            -- Only straight backing is supported. The reverse controller
-            -- steers to keep the trailer on this axis.
-            pose:setTrailerHeading(start.tTrailer)
-        end
-        if self.stayOnField then
-            if CpFieldUtil.isOnField(pose.x, -pose.y) then
-                returning = false
-            elseif not returning then
-                return nil
-            end
-        end
-        if not self.constraints:isValidNode(pose) then return nil end
-        previous = pose
+        local d = extra*i/n
+        local nextPose, _, hit = self:checkSegment(pose, origin.x+d*dx, origin.z+d*dz, true)
+        if not nextPose then return false, hit end
+        pose = nextPose
     end
-    if returning then return nil end
-    return previous
-end
-
-function CpHeadlandTurnCheck:currentPose()
-    local pose = PathfinderUtil.getVehiclePositionAsState3D(self.vehicle)
-    PathfinderUtil.initializeTrailerHeading(pose, self.constraints.vehicleData)
-    return pose
-end
-
-function CpHeadlandTurnCheck:forwardClear(course, first, last, start)
-    local pose = start or self:currentPose()
-    for ix = first, last do
-        if course:isReverseAt(ix) then return false end
-        local x, _, z = course:getWaypointPosition(ix)
-        pose = self:checkSegment(pose, x, z, true)
-        if not pose then return false end
+    local reserve = CpSmartTurnEntry.brakeMargin
+    local stop, _, blocker = self:checkSegment(pose, x+reserve*dx, z+reserve*dz, true)
+    if not stop then return false, blocker end
+    local savedRequired = entry.required
+    local savedExcess = entry.plannedBlockedExcess
+    local savedHit = entry.plannedBlockedHit
+    if not self:selectEntry(pose, entry) then
+        entry.required = savedRequired
+        entry.plannedBlockedExcess = savedExcess
+        entry.plannedBlockedHit = savedHit
+        return false, self.lastEntryHit
     end
     return true
 end
 
+function CpHeadlandTurnCheck:forwardClear(course, first, last, start)
+    local pose = start or self:currentPose()
+    if not pose or not course or first > last then return false, nil, {kind='unknown', reason='forward geometry'} end
+    for ix = first, last do
+        if course:isReverseAt(ix) then return false, nil, {kind='unknown', reason='reverse waypoint'}, ix end
+        local x, _, z = course:getWaypointPosition(ix)
+        local arrival, _, hit = self:checkSegment(pose, x, z, true)
+        if not arrival then return false, nil, hit, ix end
+        pose = arrival
+    end
+    return true, pose
+end
+
 --- Preflight before handing control to PPC. Test the arc and its entire
 --- pull-ahead, including the part skipped when the tool aligns early.
+---@return boolean clear
+---@return string|nil rejectedStage
+---@return table|nil obstruction
 function CpHeadlandTurnCheck:canFollow(course, legs)
-    self.samples = 0
-    self.legs = legs
+    self:reset()
+    self.legs, self.pullPose, self.lastEntryHit = legs, nil, nil
+    if not course then return false, 'generation', {kind='unknown', reason='missing course'} end
     if not legs then
-        return self:forwardClear(course, 1, course:getNumberOfWaypoints())
+        local ok, _, hit = self:forwardClear(course, 1, course:getNumberOfWaypoints())
+        if not ok then return false, 'forward loop', hit end
+        return true
     end
     local start = self:currentPose()
-    local arc = self:checkSegment(start, legs.arcStart.x, legs.arcStart.z, not legs.firstReverse, true)
-    if not arc or not self:forwardClear(course, legs.firstForward, legs.lastForward, arc) then
-        return false
+    local arc, _, firstHit = self:checkSegment(start, legs.arcStart.x, legs.arcStart.z, not legs.firstReverse, nil, true)
+    if not arc then return false, legs.firstReverse and 'first reverse' or 'approach', firstHit end
+    local ok, last, hit, ix = self:forwardClear(course, legs.firstForward, legs.lastForward, arc)
+    if not ok then return false, ix and legs.lastArc and ix > legs.lastArc and 'pull ahead' or 'arc', hit end
+    -- Propagate the trailer's exit heading instead of snapping it parallel
+    -- with the tractor. Recheck at the actual (possibly earlier) switch.
+    local pullAhead, _, pullHit = self:checkSegment(last, legs.pullAhead.x, legs.pullAhead.z, true)
+    if not pullAhead then return false, 'pull ahead', pullHit end
+    if legs.entry then
+        self.pullPose = pullAhead
+        if not self:selectEntry(pullAhead) then return false, 'entry reverse', self.lastEntryHit end
+    else
+        local finish, _, entryHit = self:checkSegment(pullAhead, legs.finish.x, legs.finish.z, false)
+        if not finish then return false, 'entry reverse', entryHit end
     end
-    -- The planned switch is straight. Recheck with the real pose at the cusp.
-    local heading = CpMathUtil.angleFromGame(math.rad(legs.exitAngle))
-    local pullAhead = State3D(legs.pullAhead.x, -legs.pullAhead.z, heading)
-    pullAhead:setTrailerHeading(heading)
-    return self:checkSegment(pullAhead, legs.finish.x, legs.finish.z, false) ~= nil
+    return true
 end
 
 --- The controller can shorten either leg. Re-check the actual remaining
@@ -108,10 +152,14 @@ function CpHeadlandTurnCheck:reverseClear(ppc, entering)
     if not entering then return true end
     if not AIUtil.canBackAtHeadland(self.vehicle) then return false end
     local first = ppc:getCurrentWaypointIx() < legs.firstForward
+    if not first and legs.entry then
+        return self:selectEntry(self:currentPose())
+    end
     local goal = first and legs.arcStart or legs.finish
     local dx, _, dz = worldToLocal(tractor, goal.x, getTerrainHeightAtWorldPos(
             g_currentMission.terrainRootNode, goal.x, 0, goal.z), goal.z)
     if dz > 1 or math.abs(dx) > 1 + 0.1 * math.abs(dz) then return false end
-    self.samples = 0
-    return self:checkSegment(self:currentPose(), goal.x, goal.z, false, first) ~= nil
+    self:reset()
+    if dz >= -0.2 then return true end
+    return self:checkSegment(self:currentPose(), goal.x, goal.z, false, nil, first) ~= nil
 end

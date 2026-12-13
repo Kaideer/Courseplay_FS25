@@ -306,6 +306,23 @@ function AIDriveStrategyCourse:getGeneratedCourse(jobParameters)
 end
 
 function AIDriveStrategyCourse:getStartingPointWaypointIx(course, startAt)
+    if course.cpDemand and course.cpDemand.smart then return 1 end
+    if course.cpDemandPatches then
+        -- A nearest last point may face directly across an unworked transfer.
+        -- Always enter one of the authorized strips from its actual start.
+        local best, score = 1, math.huge
+        local resume = self.vehicle:getCpLastRememberedWaypointIx() or 1
+        for _, patch in ipairs(course.cpDemandPatches) do
+            if startAt == CpFieldWorkJobParameters.START_AT_LAST_POINT and
+                    resume >= patch.firstIx and resume <= patch.lastIx then
+                return patch.firstIx
+            elseif startAt == CpFieldWorkJobParameters.START_AT_NEAREST_POINT then
+                local d = course:getDistanceBetweenVehicleAndWaypoint(self.vehicle, patch.firstIx)
+                if d < score then best, score = patch.firstIx, d end
+            end
+        end
+        return best
+    end
     if startAt == CpFieldWorkJobParameters.START_AT_NEAREST_POINT then
         local _, _, ixClosestRightDirection, _ = course:getNearestWaypoints(self.vehicle:getAIDirectionNode())
         self:debug('Starting course at the closest waypoint in the right direction %d', ixClosestRightDirection)
@@ -779,17 +796,22 @@ end
 
 --- The pathfinder stops at the staging point. Check the straight segment that
 --- StartRowOnly appends after it, shortening the run-in at obstacles/field edges.
-function AIDriveStrategyCourse:limitWorkStartApproach(node, offset)
+function AIDriveStrategyCourse:limitWorkStartApproach(node, offset, sharedSweep)
     local finish = -self.frontMarkerDistance
-    local constraints = PathfinderConstraints(PathfinderContext(self.vehicle))
-    local onField = self.settings.turnOnField:getValue()
+    local stayOnField = self.settings.turnOnField:getValue()
+    local canReuse = sharedSweep and sharedSweep.vehicle == self.vehicle and
+            (sharedSweep.stayOnField == nil or sharedSweep.stayOnField == (stayOnField == true))
+    local sweep = canReuse and sharedSweep or CpRigSweep(self.vehicle, stayOnField)
+    if canReuse and sweep.reset then
+        sweep:reset()
+    end
     local clear = finish
     for i = 0, math.ceil(finish - offset) do
         local zOffset = math.max(finish - i, offset)
         local x, z, heading = PathfinderUtil.getNodePositionAndDirection(node, 0, zOffset)
         local pose = State3D(x, -z, CpMathUtil.angleFromGame(heading))
         pose:setTrailerHeading(pose.t)
-        if not constraints:isValidNode(pose) or (onField and not CpFieldUtil.isOnField(x, z)) then
+        if not sweep:checkPose(pose) then
             break
         end
         clear = zOffset

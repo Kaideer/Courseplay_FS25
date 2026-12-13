@@ -1,6 +1,9 @@
 -- Run from the repository root: lua scripts/test/OrchardJobTest.lua
 dofile('scripts/CpObject.lua')
 CpAIJob={}
+CpFieldWorkJobParameters={START_AT_SMART_RESUME=8}
+CpCourseGeneratorSettings={WORK_SCOPE_FULL=1, getWorkScope=function() return 1 end,
+    getEffectiveTurningRadius=function() return 6 end}
 dofile('scripts/ai/jobs/CpAIJobFieldWork.lua')
 CpDebug={DBG_FIELDWORK=1}
 CpUtil={debugVehicle=function() end}
@@ -30,7 +33,7 @@ local normal,vines=0,0
 local job=setmetatable({
     vehicleParameter={getVehicle=function() return vehicle end},
     getVehicle=function() return vehicle end,
-    cpJobParameters={fieldPosition={getPosition=function() return 1,2 end}},
+    cpJobParameters={startAt={getValue=function() return 1 end},fieldPosition={getPosition=function() return 1,2 end}},
     selectedFieldPlot={setVisible=function() end,setWaypoints=function() end},
     callFieldBoundaryDetectionFinishedCallback=function(_,ok,error)
         table.insert(callbacks,{ok=ok,error=error})

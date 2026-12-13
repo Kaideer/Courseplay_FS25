@@ -125,6 +125,7 @@ function Courseplay:loadMap(filename)
 end
 
 function Courseplay:deleteMap()
+    CpDemandSession.reset()
 	if g_server == nil then
 		self:saveUserSettings()
 	end
@@ -182,6 +183,7 @@ end
 FSCareerMissionInfo.saveToXMLFile = Utils.prependedFunction(FSCareerMissionInfo.saveToXMLFile, Courseplay.saveToXMLFile)
 
 function Courseplay:update(dt)
+    CpDemandSession.updateBackground()
     g_devHelper:update()
     g_bunkerSiloManager:update(dt)
     g_triggerManager:update(dt)

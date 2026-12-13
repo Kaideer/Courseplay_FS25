@@ -417,13 +417,15 @@ end
 ---@param allowReverse boolean allow reverse driving
 ---@param mustBeAccurate boolean must be accurately find the goal position/angle
 ---@param maxIterations number maximum number of iterations
-function PathfinderUtil.startPathfinding(vehicle, start, goal, constraints, allowReverse, mustBeAccurate, maxIterations)
+---@param yieldMs number|nil per-frame yield time slice in ms
+---@param maxTimeMs number|nil total wall-time budget in ms across all phases
+function PathfinderUtil.startPathfinding(vehicle, start, goal, constraints, allowReverse, mustBeAccurate, maxIterations, yieldMs, maxTimeMs)
     PathfinderUtil.overlapBoxes = {}
     local pathfinder
     if vehicle:getCpSettings().useJps:getValue() then
-        pathfinder = HybridAStarWithJpsInTheMiddle(vehicle, 100, maxIterations, mustBeAccurate)
+        pathfinder = HybridAStarWithJpsInTheMiddle(vehicle, 100, maxIterations, mustBeAccurate, nil, yieldMs, maxTimeMs)
     else
-        pathfinder = HybridAStarWithAStarInTheMiddle(vehicle, 100, maxIterations, mustBeAccurate)
+        pathfinder = HybridAStarWithAStarInTheMiddle(vehicle, 100, maxIterations, mustBeAccurate, nil, yieldMs, maxTimeMs)
     end
     return pathfinder, pathfinder:start(start, goal, constraints.turnRadius, allowReverse,
             constraints, constraints.trailerHitchLength)
@@ -456,6 +458,7 @@ function PathfinderUtil.findPathForTurn(vehicle, startOffset, goalReferenceNode,
     local start = State3D(x, -z, CpMathUtil.angleFromGame(yRot))
     x, z, yRot = PathfinderUtil.getNodePositionAndDirection(goalReferenceNode, 0, goalOffset or 0)
     local goal = State3D(x, -z, CpMathUtil.angleFromGame(yRot))
+    goal:setTrailerHeading(goal.t)
 
     -- use an analyticSolver which only yields courses ending in forward gear. This is to
     -- avoid reaching the end of turn in reverse. Implement lowering at turn end in reverse works only properly
@@ -558,6 +561,7 @@ function PathfinderUtil.getWaypointAsState3D(waypoint, xOffset, zOffset)
     end
     local offset = Vector(zOffset, -xOffset)
     result:add(offset:rotate(result.t))
+    result:setTrailerHeading(result.t)
     return result
 end
 
@@ -575,7 +579,7 @@ function PathfinderUtil.startPathfindingFromVehicleToGoal(goal, context)
     PathfinderUtil.initializeTrailerHeading(start, constraints.vehicleData)
 
     return PathfinderUtil.startPathfinding(context._vehicle, start, goal, constraints, context._allowReverse,
-            context._mustBeAccurate, context._maxIterations)
+            context._mustBeAccurate, context._maxIterations, context._yieldMs, context._maxTimeMs)
 end
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -607,6 +611,7 @@ end
 function PathfinderUtil.startPathfindingFromVehicleToNode(goalNode, xOffset, zOffset, context)
     local x, z, yRot = PathfinderUtil.getNodePositionAndDirection(goalNode, xOffset, zOffset)
     local goal = State3D(x, -z, CpMathUtil.angleFromGame(yRot))
+    goal:setTrailerHeading(goal.t)
     return PathfinderUtil.startPathfindingFromVehicleToGoal(goal, context)
 end
 
@@ -624,11 +629,15 @@ function PathfinderUtil.startAStarPathfindingFromVehicleToNode(goalNode, xOffset
     local start = State3D(x, -z, CpMathUtil.angleFromGame(yRot))
     x, z, yRot = PathfinderUtil.getNodePositionAndDirection(goalNode, xOffset, zOffset)
     local goal = State3D(x, -z, CpMathUtil.angleFromGame(yRot))
+    goal:setTrailerHeading(goal.t)
 
     local constraints = PathfinderConstraints(context)
     PathfinderUtil.initializeTrailerHeading(start, constraints.vehicleData)
 
     local pathfinder = AStar(context._vehicle, 100, 10000)
+    if pathfinder.setBudget and (context._yieldMs ~= nil or context._maxTimeMs ~= nil) then
+        pathfinder:setBudget(context._yieldMs, context._maxTimeMs)
+    end
     return pathfinder, pathfinder:start(start, goal, constraints.turnRadius, false, constraints, constraints.trailerHitchLength)
 end
 

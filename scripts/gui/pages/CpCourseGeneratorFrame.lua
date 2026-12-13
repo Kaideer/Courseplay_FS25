@@ -286,7 +286,111 @@ function CpCourseGeneratorFrame:refreshGeneratorCaptions(vehicle, layoutWillUpda
 	self.headlandLayoutKey = key
 end
 
+-- Invalidate the request before cancelling the scanner. A synchronous cancel
+-- callback, or a late callback from an earlier job, must not close a newer one.
+function CpCourseGeneratorFrame:cancelPendingGeneration(messageKey)
+	local request = self.generateCoursePending
+	if not request then return end
+	self.generateCoursePending = false
+	self:showActionMessage()
+	if request.job.cancelCourseGeneration then request.job:cancelCourseGeneration() end
+	if messageKey and self.currentJob == request.job then
+		self:addStatusMessage(g_i18n:getText(messageKey))
+		self:updateContextActions()
+	end
+end
+
+local function showGenerationProgress(self, request)
+	local progress, key
+	if request.job.getCourseGenerationProgress then
+		progress, key = request.job:getCourseGenerationProgress()
+	end
+	if type(progress) == 'number' and progress >= 0 then
+		local percent = math.floor(math.min(1, progress) * 100)
+		if request.percent ~= percent or request.progressKey ~= key then
+			request.percent, request.progressKey = percent, key
+			self.actionMessage:setText(string.format(g_i18n:getText(key or 'CP_demand_progress'), percent))
+		end
+	elseif not request.percent then
+		self.actionMessage:setText(g_i18n:getText('CP_demand_checking'))
+	end
+end
+
+function CpCourseGeneratorFrame:updatePendingGeneration(dt)
+	local request = self.generateCoursePending
+	local job, vehicle = request.job, request.vehicle
+	-- One limit covers both demand and coverage phases, even if an
+	-- asynchronous generator never reports its terminal callback.
+	request.elapsed = request.elapsed + math.max(0, dt or 0)
+	if request.elapsed > 1200000 or request.started and getTimeSec() - request.started > 1200 then
+		self:cancelPendingGeneration('CP_coverage_timeout')
+		return
+	end
+	if job ~= self.currentJob or vehicle ~= self.currentJobVehicle or vehicle ~= self.cpMenu:getCurrentVehicle() then
+		self:cancelPendingGeneration()
+		return
+	end
+	-- Numeric input and settings received from a peer bypass the click handler.
+	for setting, selected in pairs(request.options) do
+		if setting.current ~= selected then
+			self:cancelPendingGeneration('CP_demand_changed')
+			return
+		end
+	end
+	-- Single-player simulation may be paused while this frame is open.
+	if job.updateCourseGeneration then job:updateCourseGeneration(dt) end
+	if self.generateCoursePending ~= request then return end
+	showGenerationProgress(self, request)
+end
+
+function CpCourseGeneratorFrame:clearCoverageMap()
+	if self.coverageMap then
+		self.coverageMap:delete()
+		self.coverageMap = nil
+	end
+end
+
+-- The preview follows only the selected vehicle, even if the user shows
+-- all course plots. A stale assignment must disappear before the next draw.
+function CpCourseGeneratorFrame:updateCoverageMap(toggle)
+	local button = self.coverageButton
+	if not button then return end
+	local vehicle = self.cpMenu:getCurrentVehicle()
+	local enabled = vehicle and vehicle.getFieldWorkCourse and vehicle:getFieldWorkCourse() and
+			self.mode ~= self.AI_MODE_DRAW_CUSTOM_FIELD and not self:getIsPicking() and
+			not self.generateCoursePending and not self.startJobPending and
+			not (vehicle.getIsCpActive and vehicle:getIsCpActive()) and g_currentMission.accessHandler:canPlayerAccess(vehicle)
+	if toggle and enabled then self.coverageVisible = not self.coverageVisible end
+	local preview
+	if enabled and self.coverageVisible then
+		local previous = self.coverageRefresh
+		preview, self.coverageRefresh = CpCoverageSurvey.getPreview(vehicle, previous)
+		if self.coverageRefresh and not previous then
+			self:addStatusMessage(g_i18n:getText('CP_coverage_refresh'),vehicle:getFieldWorkCourse())
+		elseif not preview and not self.coverageRefresh then
+			self.coverageVisible = false
+			if toggle or previous then self:addStatusMessage(g_i18n:getText('CP_coverage_missing')) end
+		end
+	else
+		self.coverageRefresh = nil
+	end
+	if self.coverageMap and (self.coverageMap.preview ~= preview or self.coverageMap.vehicle ~= vehicle) then
+		self:clearCoverageMap()
+	end
+	if preview then
+		self.coverageMap = self.coverageMap or CpCoverageMap(vehicle, preview)
+		self.coverageMap:update()
+	end
+	local key = (self.coverageMap or self.coverageRefresh) and 'CP_coverage_hide' or 'CP_coverage_show'
+	if button.key ~= key or button.disabled ~= (not enabled) then
+		button.key, button.text, button.disabled = key, g_i18n:getText(key), not enabled
+		self:setMenuButtonInfoDirty()
+	end
+end
+
 function CpCourseGeneratorFrame:update(dt)
+	if self.generateCoursePending then self:updatePendingGeneration(dt) end
+	self:updateCoverageMap()
 	if self.updateTime < g_time then
 		for i = 1, self.activeWorkerList:getItemCount() do
 			local element = self.activeWorkerList:getElementAtSectionIndex(1, i)
@@ -311,10 +415,12 @@ function CpCourseGeneratorFrame:update(dt)
 		end
 	end
 	local hasChanged = false
-	for i = 1, #self.statusMessages do
-		local removeTime = self.statusMessages[1].removeTime
-		if removeTime < g_time then
-			table.remove(self.statusMessages, 1)
+	for i = #self.statusMessages, 1, -1 do
+		local status = self.statusMessages[i]
+		local vehicle = status.course and self.cpMenu:getCurrentVehicle()
+		if status.removeTime < g_time or status.course and
+				(not vehicle or not vehicle.getFieldWorkCourse or vehicle:getFieldWorkCourse() ~= status.course) then
+			table.remove(self.statusMessages, i)
 			hasChanged = true
 		end
 	end
@@ -390,6 +496,7 @@ function CpCourseGeneratorFrame:updateSettings(vehicle)
 end
 
 function CpCourseGeneratorFrame:onFrameOpen()
+	self.coverageMenuOpen = true
 	self.ingameMap:setTerrainSize(g_currentMission.terrainSize)
 	--- Contracts may have changed since the last time, so reset the mission highlight caches.
 	self.missionFieldPolygonCache = {}
@@ -558,6 +665,8 @@ function CpCourseGeneratorFrame:saveHotspotFilter()
 end
 
 function CpCourseGeneratorFrame:onFrameClose()
+	self:cancelPendingGeneration()
+	self.coverageMenuOpen, self.coverageVisible = false, false
 	self.radiusModeElement = nil
 	self.headlandCountModeElement = nil
 	self:closeMap()
@@ -575,6 +684,7 @@ function CpCourseGeneratorFrame:onFrameClose()
 	self.mode = self.AI_MODE_OVERVIEW
 	self:setJobMenuVisible(false)
 	self.statusMessages = {}
+	self.coverageRefresh = nil
 	self:updateStatusMessages()
 	self.startJobPending = false
 	CpCourseGeneratorFrame:superClass().onFrameClose(self)
@@ -589,8 +699,11 @@ function CpCourseGeneratorFrame:onClickBack(force)
 	if self.startJobPending and not force then
 		return false
 	end
-	if self.generateCoursePending and not force then 
-		return false
+	if self.generateCoursePending then
+		local key = self.generateCoursePending.progressKey == 'CP_coverage_progress' and
+				'CP_coverage_cancelled' or 'CP_demand_cancelled'
+		self:cancelPendingGeneration(not force and key or nil)
+		if not force then return false end
 	end
 	if self.mode == self.AI_MODE_CREATE then 
 		if self:getIsPicking() then
@@ -615,6 +728,7 @@ function CpCourseGeneratorFrame:onClickBack(force)
 end
 
 function CpCourseGeneratorFrame:onClickCpMultiTextOption(_, guiElement)
+	self:cancelPendingGeneration('CP_demand_changed')
 	local vehicle = self.cpMenu:getCurrentVehicle()
 	self:refreshGeneratorCaptions(vehicle, true)
 	CpSettingsUtil.updateGuiElementsBoundToSettings(guiElement.parent.parent, vehicle)
@@ -643,7 +757,7 @@ function CpCourseGeneratorFrame:updateCourseGenerator(visible, vehicle)
 end
 
 function CpCourseGeneratorFrame:updateSubCategoryPages(state)
-	self.menuButtonInfo = table.clone(self.cpMenu.defaultMenuButtonInfo) 
+	self:setMenuButtonInfo(table.clone(self.cpMenu.defaultMenuButtonInfo))
 	for i, _ in ipairs(self.subCategoryPages) do
 		self.subCategoryPages[i]:setVisible(false)
 		self.subCategoryTabs[i]:setSelected(false)
@@ -672,11 +786,21 @@ function CpCourseGeneratorFrame:updateSubCategoryPages(state)
 		self.settingsSliderBox:setVisible(false)
 		self.ingameMap:setVisible(true)
 		self:openMap()
+		if self.coverageMenuOpen then
+			self.coverageButton = {
+				inputAction = InputAction.MENU_CANCEL, showWhenPaused = true,
+				callback = function() self:updateCoverageMap(true) end
+			}
+			table.insert(self.menuButtonInfo, self.coverageButton)
+			self:updateCoverageMap()
+		end
 	end 
 	self:setMenuButtonInfoDirty()
 end
 
 function CpCourseGeneratorFrame:delete()
+	self:cancelPendingGeneration()
+	self:clearCoverageMap()
 	g_messageCenter:unsubscribeAll(self)
 	self.booleanPrefab:delete()
 	self.multiTextPrefab:delete()
@@ -695,6 +819,7 @@ end
 -------------------------------
 
 function CpCourseGeneratorFrame:onDrawPostIngameMapHotspots()
+	if self.coverageMap then self.coverageMap:drawLegend() end
 	if self.currentContextBox and self.currentHotspot and self.currentContextBox:getIsVisible() then
 		local posX, posY, _ = self.currentHotspot:getLastScreenPositionCenter()
 		local buttonBox = self.currentContextBox:getDescendantByName("buttonBox")
@@ -747,16 +872,24 @@ end
 function CpCourseGeneratorFrame:onDrawPostIngameMap(element, ingameMap)
 	local areCursePlotsAlwaysVisible = g_Courseplay.globalSettings:getSettings().showsAllActiveCourses:getValue()
 	local vehicle = self.cpMenu:getCurrentVehicle()
+	local coverage = self.coverageMap
+	if coverage and coverage.vehicle == vehicle then
+		coverage:draw(self, element)
+	elseif coverage then
+		self:clearCoverageMap()
+		coverage = nil
+	end
 	if areCursePlotsAlwaysVisible then
 		local vehicles = g_assignedCoursesManager:getRegisteredVehicles()
 		for _, v in pairs(vehicles) do
-			if g_currentMission.accessHandler:canPlayerAccess(v) then
+			if (not coverage or v ~= vehicle) and g_currentMission.accessHandler:canPlayerAccess(v) then
 				v:drawCpCoursePlot(ingameMap)
 			end
 		end
-	elseif vehicle and vehicle.drawCpCoursePlot  then 
+	elseif not coverage and vehicle and vehicle.drawCpCoursePlot then
 		vehicle:drawCpCoursePlot(ingameMap)
 	end
+	if coverage then coverage:drawCourse(ingameMap) end
 	if self.hotspotStateFilter[2][self.CUSTOM_FIELD_HOTSPOTS] then
 		-- show the custom fields on the AI map
 		g_customFieldManager:draw(ingameMap)
@@ -969,6 +1102,7 @@ function CpCourseGeneratorFrame:onJobTypeChanged(index)
 end
 
 function CpCourseGeneratorFrame:onClickMultiTextOptionParameter(index, element)
+	self:cancelPendingGeneration('CP_demand_changed')
 	if self.currentJob ~= nil then
 		self.currentJob:onParameterValueChanged(element.aiParameter)
 		self:updateParameterValueTexts()
@@ -993,6 +1127,7 @@ function CpCourseGeneratorFrame:executePickingCallback(...)
 end
 
 function CpCourseGeneratorFrame:onClickPositionParameter(element)
+	self:cancelPendingGeneration('CP_demand_changed')
 	self.currentContextBox:setVisible(false)
 	local parameter = element.aiParameter
 	g_currentMission:removeMapHotspot(self.loadAiTargetMapHotspot)
@@ -1027,6 +1162,7 @@ function CpCourseGeneratorFrame:onClickPositionParameter(element)
 end
 
 function CpCourseGeneratorFrame:onClickPositionRotationParameter(element)
+	self:cancelPendingGeneration('CP_demand_changed')
 	self.currentContextBox:setVisible(false)
 	local parameter = element.aiParameter
 	g_currentMission:removeMapHotspot(self.loadAiTargetMapHotspot)
@@ -1175,12 +1311,13 @@ function CpCourseGeneratorFrame:getCanCancelJob()
 end
 
 function CpCourseGeneratorFrame:getCanStartJob()
-	return self.mode == self.AI_MODE_CREATE and not self:getIsPicking() and 
+	return self.mode == self.AI_MODE_CREATE and not self.generateCoursePending and not self:getIsPicking() and
 		g_currentMission:getHasPlayerPermission("hireAssistant") 
 end
 
 function CpCourseGeneratorFrame:getCanGenerateFieldWorkCourse()
-	return self.mode == self.AI_MODE_CREATE and self.currentJob and 
+	return self.mode == self.AI_MODE_CREATE and not self.generateCoursePending and not self.startJobPending and
+		not self:getIsPicking() and self.currentJob and
 		self.currentJob:getCanGenerateFieldWorkCourse()
 end
 
@@ -1193,29 +1330,65 @@ function CpCourseGeneratorFrame:onStartCancelJob()
 end
 
 function CpCourseGeneratorFrame:generateFieldworkCourse()
-	if self.generateCoursePending then
-		return false
-	end
-	if not self:getCanGenerateFieldWorkCourse() then 
-		return false
-	end
-	self.generateCoursePending = true
-	self.currentJob:onClickGenerateFieldWorkCourse(function(course)
+	if not self:getCanGenerateFieldWorkCourse() then return false end
+	local request = {job = self.currentJob, vehicle = self.currentJobVehicle, options = {},
+			elapsed = 0, started = getTimeSec and getTimeSec()}
+	self:clearCoverageMap()
+	self.coverageRefresh = nil
+	self.generateCoursePending = request
+	local succeeded = false
+	local function finished(course, statusKey, ...)
+		if self.generateCoursePending ~= request then return end
 		self.generateCoursePending = false
-		self:refreshGeneratorCaptions(self.cpMenu:getCurrentVehicle())
+		self:showActionMessage()
+		if self.currentJob ~= request.job or self.currentJobVehicle ~= request.vehicle or
+				self.cpMenu:getCurrentVehicle() ~= request.vehicle then return end
+		self:refreshGeneratorCaptions(request.vehicle)
+		local message = statusKey and g_i18n:getText(statusKey)
+		if message and select('#', ...) > 0 then message = string.format(message, ...) end
 		if not course then
-			InfoDialog.show(g_i18n:getText('CP_error_could_not_generate_course'),
-				nil, nil, DialogElement.TYPE_ERROR)
+			self:updateContextActions()
+			local info = statusKey == 'CP_demand_empty' or statusKey == 'CP_demand_noHistory'
+					or statusKey == 'CP_demand_cancelled'
+			InfoDialog.show(message or g_i18n:getText('CP_error_could_not_generate_course'),
+				nil, nil, info and DialogElement.TYPE_INFO or DialogElement.TYPE_ERROR)
 			return
 		end
+		succeeded = true
 		self:validateParameters()
 		self:updateParameterValueTexts()
-	end)
-	return true
+		if request.vehicle:getFieldWorkCourse() ~= course then return end
+		local advisory = CourseGeneratorInterface.takeAdvisory(request.vehicle,course)
+		if advisory then message = message and (message .. '\n' .. advisory) or advisory end
+		if message then
+			local hardBlocked = statusKey == 'CP_coverage_cropProtected' or
+					statusKey == 'CP_fieldwork_noAccess' or statusKey == 'CP_demand_blocked'
+			if hardBlocked then
+				InfoDialog.show(message, nil, nil, DialogElement.TYPE_WARNING)
+			else
+				self:addStatusMessage(message,course)
+			end
+		end
+	end
+	local started = request.job:onClickGenerateFieldWorkCourse(finished)
+	if self.generateCoursePending == request then
+		if started == false then
+			finished(nil)
+			return false
+		end
+		for _, setting in ipairs(request.vehicle:getCourseGeneratorSettingsTable()) do
+			request.options[setting] = setting.current
+		end
+		showGenerationProgress(self, request)
+		self.actionMessage:setVisible(true)
+		self:updateContextActions()
+		return true
+	end
+	return succeeded
 end
 
 function CpCourseGeneratorFrame:startJob()
-	if self.startJobPending then
+	if self.startJobPending or self.generateCoursePending then
 		return
 	end
 	self.currentJob:setValues()
@@ -1562,8 +1735,9 @@ function CpCourseGeneratorFrame:generateJobTypes()
 	end
 end
 
-function CpCourseGeneratorFrame:addStatusMessage(message)
+function CpCourseGeneratorFrame:addStatusMessage(message,course)
 	table.insert(self.statusMessages, {
+		course = course,
 		removeTime = g_time + 5000,
 		text = message
 	})
@@ -1876,6 +2050,7 @@ function CpCourseGeneratorFrame:resetUIDeadzones(enable)
 end
 
 function CpCourseGeneratorFrame:setJobMenuVisible(isVisible)
+	if not isVisible then self:cancelPendingGeneration() end
 	-- g_inputBinding:setActionEventActive(self.eventIdSwitchVehicle, not isVisible)
 	-- g_inputBinding:setActionEventActive(self.eventIdSwitchVehicleBack, not isVisible)
 	-- g_inputBinding:setContextEventsActive(InGameMenuAIFrame.INPUT_CONTEXT_NAME, InputAction.MENU_AXIS_LEFT_RIGHT, isVisible)
@@ -1898,6 +2073,7 @@ end
 
 function CpCourseGeneratorFrame:setActiveJobTypeSelection(jobTypeIndex)
 	if self.currentJob == nil or jobTypeIndex ~= self.currentJob.jobTypeIndex then
+		self:cancelPendingGeneration()
 		for i = #self.jobMenuLayout.elements, 1, -1 do
 			self.jobMenuLayout.elements[i]:delete()
 		end
@@ -1971,6 +2147,9 @@ function CpCourseGeneratorFrame:openMap()
 end
 
 function CpCourseGeneratorFrame:closeMap()
+	self.coverageRefresh = nil
+	self.coverageButton = nil
+	self:clearCoverageMap()
 	self.ingameMap:removeActionEvents()
 	self.ingameMap:setDisabled(true)
 	self:toggleMapInput(false)

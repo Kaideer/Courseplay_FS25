@@ -10,19 +10,21 @@
 		<Setting classType="CpAIParameterPositionAngle" name="startPosition" positionParameterType="DRIVE_TO"/>
 	</SettingSubTitle>
 	<SettingSubTitle title="CP_fieldWorkJobParameters_fieldPosition_title" prefix="false">
-		<Setting classType="CpAIParameterPosition" name="fieldPosition" positionParameterType="FIELD_OR_SILO"/>
+		<Setting classType="CpAIParameterPosition" name="fieldPosition" positionParameterType="FIELD_OR_SILO" isDisabled="isResumeFieldFixed"/>
 	</SettingSubTitle>
 	<SettingSubTitle title="startAt">
-		<Setting classType="AIParameterSettingList" name="startAt" default="2">
+		<Setting classType="AIParameterSettingList" name="startAt" default="2" onChangeCallback="onStartingPointChanged">
 			<Values>
 				<Value name="START_AT_NEAREST_POINT" isDisabled="isFieldWorkHudModeDisabled">1</Value>
 				<Value name="START_AT_FIRST_POINT" isDisabled="isFieldWorkHudModeDisabled">2</Value>
 				<Value name="START_AT_LAST_POINT" isDisabled="isFieldWorkHudModeDisabled">3</Value>
+				<Value name="START_AT_SMART_RESUME" isDisabled="isFieldWorkHudModeDisabled">4</Value>
 			</Values>
 			<Texts>
 				<Text>nearest</Text>
 				<Text>first</Text>
 				<Text>last</Text>
+				<Text>smartResume</Text>
 			</Texts>
 		</Setting>
 	</SettingSubTitle>

@@ -9,6 +9,19 @@
 <Settings prefixText="CP_vehicle_courseGeneratorSetting_">
 	<!--Basic settings-->
 	<SettingSubTitle title="basic">
+		<!-- Full field preserves the original behavior for vehicles without a saved scope. -->
+		<Setting classType="AIParameterSettingList" name="workScope" default="1">
+			<Values>
+				<Value name="WORK_SCOPE_FULL">1</Value>
+				<Value name="WORK_SCOPE_DEMAND">2</Value>
+				<Value name="WORK_SCOPE_MAKEUP">3</Value>
+			</Values>
+			<Texts>
+				<Text>full</Text>
+				<Text>demand</Text>
+				<Text>makeup</Text>
+			</Texts>
+		</Setting>
 		<Setting classType="AIParameterSettingList" name="workWidth" min="0.5" max="57" incremental="0.1" unit="2" setDefault="setAutomaticWorkWidthAndOffset" onChangeCallback="cpShowWorkWidth" isVisible="isWorkWidthSettingVisible"/>
 		<Setting classType="AIParameterBooleanSetting" name="autoTurningRadius" defaultBool="true">
 			<Texts>
@@ -20,7 +33,7 @@
 		<Setting classType="AIParameterSettingList" name="turningRadius" min="5" max="30" unit="2" isVisible="isManualTurningRadiusVisible" setDefault="setDefaultTurningRadius"/>
 		<Setting classType="AIParameterSettingList" name="multiTools" min="1" max="5" default="1" isExpertModeOnly="true"/>
 		<Setting classType="AIParameterBooleanSetting" name="useSameTurnWidth" isVisible="hasMoreThenOneVehicle" isExpertModeOnly="true"/>
-		<Setting classType="AIParameterSettingList" name="fieldMargin" min="-5" max="6" default="0" incremental="0.2" isExpertModeOnly="true"/>
+		<Setting classType="AIParameterSettingList" name="fieldMargin" min="-5" max="6" default="0" incremental="0.2" unit="2" isExpertModeOnly="true"/>
 		<Setting classType="AIParameterBooleanSetting" name="autoHeadlandCount" defaultBool="true" isVisible="isHeadlandCountModeVisible">
 			<Texts>
 				<Text>manual</Text>
@@ -51,9 +64,9 @@
 				<Text>preferSharp</Text>
 			</Texts>
 		</Setting>
-		<Setting classType="AIParameterSettingList" name="headlandsWithRoundCorners" min="0" max="50" default="1" isVisible="areManualHeadlandCornersVisible"/>
+		<Setting classType="AIParameterSettingList" name="headlandsWithRoundCorners" min="0" max="40" default="1" isVisible="areManualHeadlandCornersVisible"/>
 		<Setting classType="AIParameterBooleanSetting" name="sharpenCorners" defaultBool="true" isVisible="areManualHeadlandCornersVisible"/>
-		<Setting classType="AIParameterBooleanSetting" name="headlandClockwise" defaultBool="true">
+		<Setting classType="AIParameterBooleanSetting" name="headlandClockwise" defaultBool="false">
 			<Texts>
 				<Text>counterclockwise</Text>
 				<Text>clockwise</Text>

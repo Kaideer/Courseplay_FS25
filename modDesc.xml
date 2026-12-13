@@ -168,6 +168,17 @@ Changelog 8.1.0.3
 		<sourceFile filename="scripts/courseGenerator/CourseGeneratorInterface.lua"/>
 
 		<sourceFile filename="scripts/field/CpFieldUtil.lua"/>
+		<sourceFile filename="scripts/field/CpFieldDemand.lua"/>
+		<sourceFile filename="scripts/courseGenerator/CpDemandPlanner.lua"/>
+		<sourceFile filename="scripts/field/CpResumeStore.lua"/>
+		<sourceFile filename="scripts/field/CpResumeRecord.lua"/>
+		<sourceFile filename="scripts/field/CpResumeReview.lua"/>
+		<sourceFile filename="scripts/field/CpDemandSession.lua"/>
+		<sourceFile filename="scripts/field/CpDemandAudit.lua"/>
+		<sourceFile filename="scripts/field/CpDemandGuard.lua"/>
+		<sourceFile filename="scripts/field/CpDemandWork.lua"/>
+		<sourceFile filename="scripts/field/CpCoverageFixes.lua"/>
+		<sourceFile filename="scripts/field/CpCoverageSurvey.lua"/>
 		<sourceFile filename="scripts/field/CustomField.lua"/>
 		<sourceFile filename="scripts/field/CustomFieldManager.lua"/>
 		<sourceFile filename="scripts/field/FieldScanner.lua"/>
@@ -202,6 +213,12 @@ Changelog 8.1.0.3
 		<sourceFile filename="scripts/ai/util/ImplementUtil.lua"/>
 		<sourceFile filename="scripts/ai/util/VehicleSizeScanner.lua"/>
 		<sourceFile filename="scripts/ai/util/WorkWidthUtil.lua"/>
+		<sourceFile filename="scripts/ai/util/CpFieldBoundaryGuard.lua"/>
+		<sourceFile filename="scripts/ai/util/CpRigSweep.lua"/>
+		<sourceFile filename="scripts/ai/util/CpActiveWorkAreas.lua"/>
+		<sourceFile filename="scripts/ai/util/CpArcWorkCheck.lua"/>
+		<sourceFile filename="scripts/ai/util/CpFieldRouteCheck.lua"/>
+		<sourceFile filename="scripts/ai/util/CpFieldMotionGuard.lua"/>
 		<sourceFile filename="scripts/ai/PathfinderController.lua"/>
 		<sourceFile filename="scripts/ai/ProximityController.lua"/>
 		<sourceFile filename="scripts/ai/FieldWorkerProximityController.lua"/>
@@ -219,12 +236,14 @@ Changelog 8.1.0.3
 		<sourceFile filename="scripts/ai/VehicleScanner.lua"/>
 		<sourceFile filename="scripts/ai/AIReverseDriver.lua"/>
 
+		<sourceFile filename="scripts/ai/turns/CpSmartTurnEntry.lua"/>
 		<sourceFile filename="scripts/ai/turns/HeadlandTurnCheck.lua"/>
 		<sourceFile filename="scripts/ai/turns/AITurn.lua"/>
 		<sourceFile filename="scripts/ai/turns/Corner.lua"/>
 		<sourceFile filename="scripts/ai/turns/TurnContext.lua"/>
 		<sourceFile filename="scripts/ai/turns/TurnManeuver.lua"/>
 		<sourceFile filename="scripts/ai/turns/WorkStartHandler.lua"/>
+		<sourceFile filename="scripts/ai/turns/CpCornerApproach.lua"/>
 		<sourceFile filename="scripts/ai/turns/WorkEndHandler.lua"/>
 
 		<sourceFile filename="scripts/ai/controllers/ImplementController.lua"/>
@@ -267,6 +286,9 @@ Changelog 8.1.0.3
 		<sourceFile filename="scripts/ai/strategies/AIDriveStrategyCourse.lua"/>
 		<sourceFile filename="scripts/ai/strategies/AIDriveStrategyDriveToFieldWorkStart.lua"/>
 		<sourceFile filename="scripts/ai/strategies/AIDriveStrategyAttachHeader.lua"/>
+		<sourceFile filename="scripts/ai/strategies/CpFieldWorkCoverage.lua"/>
+		<sourceFile filename="scripts/ai/strategies/CpFieldWorkRecovery.lua"/>
+		<sourceFile filename="scripts/ai/strategies/CpFieldArcController.lua"/>
 		<sourceFile filename="scripts/ai/strategies/AIDriveStrategyFieldWorkCourse.lua"/>
 		<sourceFile filename="scripts/ai/strategies/AIDriveStrategyPlowCourse.lua"/>
 		<sourceFile filename="scripts/ai/strategies/AIDriveStrategyCombineCourse.lua"/>
@@ -280,6 +302,8 @@ Changelog 8.1.0.3
 		<sourceFile filename="scripts/ai/parameters/AIParameterSettingInterface.lua"/>
 		<sourceFile filename="scripts/ai/parameters/AIParameterSetting.lua"/>
 		<sourceFile filename="scripts/ai/parameters/AIParameterSettingList.lua"/>
+		<sourceFile filename="scripts/ai/parameters/AIParameterFieldBoundaryMode.lua"/>
+		<sourceFile filename="scripts/ai/parameters/AIParameterImplementTiming.lua"/>
 		<sourceFile filename="scripts/ai/parameters/AIParameterBooleanSetting.lua"/>
 		<sourceFile filename="scripts/ai/parameters/CpAIParameterUnloadingStation.lua"/>
 		<sourceFile filename="scripts/ai/parameters/CpAIParameterPositionAngle.lua"/>
@@ -293,6 +317,7 @@ Changelog 8.1.0.3
 		<sourceFile filename="scripts/ai/jobs/CpAIJobSiloLoader.lua"/>
 
 		<sourceFile filename="scripts/ai/tasks/CpAITask.lua"/>
+		<sourceFile filename="scripts/ai/tasks/CpAITaskSmartResume.lua"/>
 		<sourceFile filename="scripts/ai/tasks/CpAITaskFieldWork.lua"/>
 		<sourceFile filename="scripts/ai/tasks/CpAITaskBaleFinder.lua"/>
 		<sourceFile filename="scripts/ai/tasks/CpAITaskCombineUnloader.lua"/>
@@ -313,6 +338,7 @@ Changelog 8.1.0.3
 		<sourceFile filename="scripts/gui/elements/CpBinaryOptionElement.lua"/>
 		<sourceFile filename="scripts/gui/elements/CpOptionToggleElement.lua"/>
 		<sourceFile filename="scripts/gui/pages/CpCourseManagerFrame.lua"/>
+		<sourceFile filename="scripts/gui/CpCoverageMap.lua"/>
 		<sourceFile filename="scripts/gui/pages/CpCourseGeneratorFrame.lua"/>
 		<sourceFile filename="scripts/gui/pages/CpVehicleSettingsFrame.lua"/>
 		<sourceFile filename="scripts/gui/pages/CpGlobalSettingsFrame.lua"/>

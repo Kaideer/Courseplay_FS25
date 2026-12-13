@@ -209,19 +209,47 @@ function FieldworkCourse:generateAdaptiveHeadlands()
     local context = self.context
     local policy = context.cornerPolicy
     policy.fieldBoundary = self.boundary
+    if policy.checkBends then
+        local ok,why = pcall(policy.routeCheck.prepareBends,policy.routeCheck)
+        if not ok then
+            self.logger:warning('Bend preview unavailable, using geometric corners: %s',tostring(why))
+            policy.checkBends,policy.routeCheck = false,nil
+        end
+    end
     local rawBoundary, outer = self.boundary, self.boundary
+    local function fits(pass, original, useOriginalBends)
+        if not pass:optimizeCorners(context.turningRadius, policy, outer, useOriginalBends, original) or
+                not pass:isValid() then return false end
+        local path = pass:getPolygon()
+        return outer:isVectorInside(path[1]) and not path:intersects(outer)
+    end
     for i = 1, self.nHeadlands do
         local distance = i == 1 and self:_getHeadlandOffset(i) or self:_getHeadlandWorkingWidth(i)
         local pass = CourseGenerator.Headland(rawBoundary, context.headlandClockwise, i, distance, false, rawBoundary)
         if pass:isValid() then
-            rawBoundary = pass:getPolygon():clone()
-            if pass:optimizeCorners(context.turningRadius, policy, outer) and pass:isValid() then
-                local path = pass:getPolygon()
-                if outer:isVectorInside(path[1]) and not path:intersects(outer) then
-                    pass.adaptiveCorners = true
-                    self.headlands[i] = pass
-                    outer = path
+            local original = pass:getPolygon():clone()
+            local ok,valid = pcall(fits,pass,original,false)
+            if not ok or not valid and pass.changedForClearance then
+                -- Reject the edited contour, not the entire pass. An optional
+                -- preview failure must not erase this and all inner headlands.
+                self.logger:warning('Rechecking original contour on pass %d (%s)',i,
+                        ok and 'corner clearance' or tostring(valid))
+                pass.polygon = original:clone()
+                pass.changedForClearance = nil
+                valid = fits(pass, original, true)
+                if valid then
+                    for _,vertex in ipairs(pass:getPolygon()) do
+                        vertex:getAttributes().cpPreviewUncertain = true
+                    end
                 end
+            end
+            if valid then
+                pass.adaptiveCorners = true
+                self.headlands[i] = pass
+                outer = pass:getPolygon()
+                -- The accepted curve constrains the next pass but cannot
+                -- become its raw outline, including after a retry.
+                rawBoundary = original
             end
         end
         if not self.headlands[i] then
@@ -369,15 +397,19 @@ end
 --- are also routed around the islands.
 function FieldworkCourse:routeHeadlandsAroundSmallIslands(headlandPath)
     self.logger:debug('### Bypassing small islands on the headland ###')
+    local fieldBoundary = self.context.field and self.context.field:getBoundary()
     for _, island in pairs(self.smallIslands) do
         local startIx, circled = 1, false
+        local bypassPolygon = island:getSmallIslandBypassPolygon()
+        local innerPolygon = island:getInnermostHeadland() and island:getInnermostHeadland():getPolygon()
         while startIx ~= nil do
             self.logger:debug('Bypassing island %d on the headland, at %d', island:getId(), startIx)
             --- Remember the islands we circled already, as even if multiple tracks cross it, we only want to
             --- circle once, subsequent bypasses just pick the shortest way around it.
-            circled, startIx = headlandPath:goAround(
-                    island:getHeadlands()[1]:getPolygon(), startIx, not self.circledIslands[island])
-            self.circledIslands[island] = circled or self.circledIslands[island]
+            local shouldCircle = island:canCircleSmallIsland() and not self.circledIslands[island]
+            circled, startIx = headlandPath:goAround(bypassPolygon, startIx, shouldCircle,
+                    innerPolygon, self.context.turningRadius, fieldBoundary)
+            self.circledIslands[island] = (circled and shouldCircle) or self.circledIslands[island]
         end
     end
 end
@@ -386,7 +418,10 @@ function FieldworkCourse:bypassSmallIslandsInCenter()
     self.logger:debug('### Bypassing small islands in the center ###')
     for _, island in pairs(self.smallIslands) do
         self.logger:debug('Bypassing small island %d on the center', island:getId())
-        self.center:bypassSmallIsland(island:getInnermostHeadland():getPolygon(), not self.circledIslands[island])
+        local bypassPolygon = island:getSmallIslandBypassPolygon()
+        local innerPolygon = island:getInnermostHeadland() and island:getInnermostHeadland():getPolygon()
+        local shouldCircle = island:canCircleSmallIsland() and not self.circledIslands[island]
+        self.center:bypassSmallIsland(bypassPolygon, shouldCircle, innerPolygon)
     end
 end
 
@@ -413,34 +448,38 @@ function FieldworkCourse:circleBigIslands(path, vehicle)
             -- we bumped upon an island which the path does not circle yet and we are at the end of a row.
             -- so now work on the island's headlands and then continue with the next row.
             local islandHeadlands = self:getIslandHeadlands(island, vehicle)
-            local outermostHeadlandPolygon = islandHeadlands[#islandHeadlands]:getPolygon()
-            -- find a vertex on the outermost headland to start working on the island headlands,
-            -- far enough that we can generate a Dubins path to it
-            local slider = CourseGenerator.Slider(outermostHeadlandPolygon,
-                    outermostHeadlandPolygon:findClosestVertexToPoint(path[i]).ix, 3 * self.context.turningRadius)
+            if not islandHeadlands or #islandHeadlands == 0 then
+                self:setBigIslandCircled(island, vehicle)
+            else
+                local outermostHeadlandPolygon = islandHeadlands[#islandHeadlands]:getPolygon()
+                -- find a vertex on the outermost headland to start working on the island headlands,
+                -- far enough that we can generate a Dubins path to it
+                local slider = CourseGenerator.Slider(outermostHeadlandPolygon,
+                        outermostHeadlandPolygon:findClosestVertexToPoint(path[i]).ix, 3 * self.context.turningRadius)
 
-            -- 'inside' since with islands, everything is backwards
-            local headlandPath = CourseGenerator.HeadlandConnector.connectHeadlandsFromInside(islandHeadlands,
-                    slider.ix, self:_getHeadlandWorkingWidth(), self.context.turningRadius)
-            if not headlandPath then
-                self.generationFailed = true
-                return
+                -- 'inside' since with islands, everything is backwards
+                local headlandPath = CourseGenerator.HeadlandConnector.connectHeadlandsFromInside(islandHeadlands,
+                        slider.ix, self:_getHeadlandWorkingWidth(), self.context.turningRadius)
+                if not headlandPath then
+                    self.generationFailed = true
+                    return
+                end
+
+                -- from the row end to the start of the headland, we instruct the driver to use
+                -- the pathfinder.
+                path:setAttribute(i, CourseGenerator.WaypointAttributes.setUsePathfinderToNextWaypoint)
+                headlandPath:setAttribute(#headlandPath, CourseGenerator.WaypointAttributes.setUsePathfinderToNextWaypoint)
+                headlandPath:setAttribute(nil, CourseGenerator.WaypointAttributes.setIslandHeadland)
+                self.logger:debug('Added headland path around island %d with %d points', island:getId(), #headlandPath)
+                for j = #headlandPath, 1, -1 do
+                    table.insert(path, i + 1, headlandPath[j])
+                end
+
+                path:calculateProperties()
+                self:setBigIslandCircled(island, vehicle)
+                -- if we are iterating backwards, we still want to stop at the first vertex.
+                last = self.context.headlandFirst and last + #headlandPath or 1
             end
-
-            -- from the row end to the start of the headland, we instruct the driver to use
-            -- the pathfinder.
-            path:setAttribute(i, CourseGenerator.WaypointAttributes.setUsePathfinderToNextWaypoint)
-            headlandPath:setAttribute(#headlandPath, CourseGenerator.WaypointAttributes.setUsePathfinderToNextWaypoint)
-            headlandPath:setAttribute(nil, CourseGenerator.WaypointAttributes.setIslandHeadland)
-            self.logger:debug('Added headland path around island %d with %d points', island:getId(), #headlandPath)
-            for j = #headlandPath, 1, -1 do
-                table.insert(path, i + 1, headlandPath[j])
-            end
-
-            path:calculateProperties()
-            self:setBigIslandCircled(island, vehicle)
-            -- if we are iterating backwards, we still want to stop at the first vertex.
-            last = self.context.headlandFirst and last + #headlandPath or 1
         end
         i = i + step
     end
@@ -501,7 +540,7 @@ function FieldworkCourse:_setContext(context)
     self.nHeadlandsWithRoundCorners = math.min(self.context.nHeadlands, self.context.nHeadlandsWithRoundCorners)
     ---@type Polygon
     self.boundary = CourseGenerator.FieldworkCourseHelper.createUsableBoundary(context.field:getBoundary(), self.context.headlandClockwise)
-    if self.context.fieldMargin ~= 0 then
+    if self.context.fieldMargin and math.abs(self.context.fieldMargin) > 1e-4 then
         self.logger:debug('Applying field margin %.1f', self.context.fieldMargin)
         self.boundary = CourseGenerator.Headland(self.boundary, self.boundary:isClockwise(), 0,
                 math.abs(self.context.fieldMargin), self.context.fieldMargin < 0):getPolygon()

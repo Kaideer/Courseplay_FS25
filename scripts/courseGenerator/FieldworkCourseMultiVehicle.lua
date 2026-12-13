@@ -102,12 +102,13 @@ function FieldworkCourseMultiVehicle:init(context)
         -- here, make the center first as we want to start on the headlands where the center was finished
         self.logger:debug('### Generating up/down rows ###')
         local endOfLastRow = self:generateCenter()
+        local connectStart = endOfLastRow or self.context.startLocation
         self.logger:debug('### Connecting headlands (%d) from the inside towards the outside ###', #self.headlands)
         for v = 1, self.context.nVehicles do
             -- create a headland path for each vehicle
             self.headlandPaths[v] = CourseGenerator.HeadlandConnector.connectHeadlandsFromInside(self.headlandsForVehicle[v],
             -- TODO is this really the headland working width? Not the combined width?
-                    endOfLastRow, self:_getHeadlandWorkingWidth(), self.context.turningRadius)
+                    connectStart, self:_getHeadlandWorkingWidth(), self.context.turningRadius)
             if not self.headlandPaths[v] then
                 self.generationFailed = true
                 return
@@ -267,6 +268,9 @@ function FieldworkCourseMultiVehicle:generateCenter()
         else
             centerBoundary = CourseGenerator.Headland(referenceHeadland:getPolygon(), self.context.headlandClockwise,
                     #self.headlands - 1, self:_getHeadlandWorkingWidth() / 2, false)
+            if not centerBoundary or not centerBoundary:isValid() then
+                centerBoundary = referenceHeadland
+            end
         end
         CourseGenerator.addDebugPolyline(centerBoundary:getPolygon())
         local innerMostHeadlandPolygon = self.headlands[#self.headlands]:getPolygon()
@@ -288,8 +292,11 @@ function FieldworkCourseMultiVehicle:bypassSmallIslandsInCenter()
         local offset = self.context.nVehicles * self.context.workingWidth / 2 - self.context.workingWidth / 2
         local referenceHeadland = CourseGenerator.Headland(island:getInnermostHeadland():getPolygon(),
                 self.context.islandHeadlandClockwise, 1, offset, true)
-        CourseGenerator.addDebugPolyline(referenceHeadland:getPolygon())
-        self.center:bypassSmallIsland(referenceHeadland:getPolygon(), not self.circledIslands[island])
+        if referenceHeadland and referenceHeadland:isValid() then
+            CourseGenerator.addDebugPolyline(referenceHeadland:getPolygon())
+            local shouldCircle = island:canCircleSmallIsland() and not self.circledIslands[island]
+            self.center:bypassSmallIsland(referenceHeadland:getPolygon(), shouldCircle)
+        end
     end
 end
 

@@ -152,6 +152,299 @@ function Island:generateHeadlands(context, mustNotCross)
         self.logger:warning('Only %d headlands of %d could be generated as the rest would intersect the field boundary',
                 #self.headlands, self.context.nIslandHeadlands)
     end
+    self.bypassPolygon = nil
+    self.bypassWidenedForTow = false
+    self.smallIslandCanCircle = true
+    local inner = self.headlands[1]
+    if inner and inner:isValid() then
+        local innerPoly = inner:getPolygon()
+        local innerArea = math.max(0, innerPoly:getArea() or 0)
+        local rWork = math.sqrt(innerArea / math.pi)
+        local rBoundary = math.sqrt(math.max(0, self.boundary:getArea() or 0) / math.pi)
+        local halfWidth = self.context:getHeadlandWorkingWidth() / 2
+        local rImpl = math.max(rWork, rBoundary + halfWidth)
+        local towLength = math.max(0, self.context.towLength or
+                (self.context.cornerPolicy and self.context.cornerPolicy.towLength) or
+                (self.context.countRig and self.context.countRig.towLength) or 0)
+        local axleLength = math.max(0, self.context.axleLength or 0)
+        local hitchLength = math.max(0, self.context.hitchLength or 0)
+        -- Two-body hitch kinematics: hitch behind tractor swings outward (R_hitch = sqrt(R^2 + h^2))
+        -- while trailer axle cuts inward (R_imp = sqrt(R_hitch^2 - a^2)), so the true effective
+        -- off-tracking arm is sqrt(max(0, a^2 - h^2)). Fallback 0.80 * towLength matches real rigs.
+        local effTow = 0
+        if towLength > 0 then
+            if axleLength > 0 then
+                effTow = math.sqrt(math.max(0, axleLength * axleLength - hitchLength * hitchLength))
+            else
+                effTow = towLength * 0.80
+            end
+        end
+        local turnRadius = math.max(0, self.context.turningRadius or 0)
+        local clockwise = self.context.islandHeadlandClockwise
+        local turnSign = clockwise and -1 or 1
+        local fieldBoundary = self.context.field and self.context.field:getBoundary()
+        local avoid = (mustNotCross and not innerPoly:intersects(mustNotCross)) and mustNotCross or fieldBoundary
+
+        -- Classify island shape via PCA oriented bounding box on uniform boundary samples
+        -- and innerPoly circularity, immune to 1 m grid quantization corners.
+        local samples = {}
+        local nb = #self.boundary
+        for idx = 1, nb do
+            local a, b = self.boundary[idx], self.boundary[idx % nb + 1]
+            local d = (b - a):length()
+            local steps = math.max(1, math.ceil(d / 0.5))
+            for k = 0, steps - 1 do
+                local f = k / steps
+                samples[#samples + 1] = {x = a.x + (b.x - a.x) * f, y = a.y + (b.y - a.y) * f}
+            end
+        end
+        local cx, cy = 0, 0
+        for _, p in ipairs(samples) do cx, cy = cx + p.x, cy + p.y end
+        if #samples > 0 then cx, cy = cx / #samples, cy / #samples end
+        local cxx, cxy, cyy = 0, 0, 0
+        for _, p in ipairs(samples) do
+            local dx, dy = p.x - cx, p.y - cy
+            cxx, cxy, cyy = cxx + dx * dx, cxy + dx * dy, cyy + dy * dy
+        end
+        local theta = 0.5 * math.atan2(2 * cxy, cxx - cyy)
+        local ux, uy = math.cos(theta), math.sin(theta)
+        local vx, vy = -uy, ux
+        local minU, maxU, minV, maxV = math.huge, -math.huge, math.huge, -math.huge
+        for _, p in ipairs(self.boundary) do
+            local dx, dy = p.x - cx, p.y - cy
+            local pu, pv = dx * ux + dy * uy, dx * vx + dy * vy
+            if pu < minU then minU = pu end
+            if pu > maxU then maxU = pu end
+            if pv < minV then minV = pv end
+            if pv > maxV then maxV = pv end
+        end
+        local spanU, spanV = maxU - minU, maxV - minV
+        local aspectRatio = math.max(spanU, spanV) / math.max(0.1, math.min(spanU, spanV))
+        local midU, midV = 0.5 * (minU + maxU), 0.5 * (minV + maxV)
+        local ocx, ocy = cx + midU * ux + midV * vx, cy + midU * uy + midV * vy
+        local rMaxBound = 0
+        for _, p in ipairs(self.boundary) do
+            local d = math.sqrt((p.x - ocx) ^ 2 + (p.y - ocy) ^ 2)
+            if d > rMaxBound then rMaxBound = d end
+        end
+        local innerPerim = innerPoly:getLength()
+        local circularity = innerPerim > 1e-4 and (4 * math.pi * innerArea / (innerPerim * innerPerim)) or 0
+        local isCompact = aspectRatio <= 1.75 and circularity >= 0.60
+
+        local function buildCirclePolygon(centerX, centerY, radius, cw)
+            local nPts = math.max(16, math.min(64, math.ceil(2 * math.pi * radius / 2.2)))
+            local pts = {}
+            local stepSign = cw and -1 or 1
+            for k = 0, nPts - 1 do
+                local ang = stepSign * (2 * math.pi * k / nPts)
+                pts[#pts + 1] = Vertex(centerX + radius * math.cos(ang), centerY + radius * math.sin(ang))
+            end
+            local poly = Polygon(pts)
+            poly:calculateProperties()
+            return poly
+        end
+
+        if isCompact and rWork > 0.1 then
+            local rOff = effTow > 0 and math.sqrt(rImpl * rImpl + effTow * effTow) or rImpl
+            local safeRadius = math.max(turnRadius, rMaxBound + math.min(1.5, halfWidth), rOff)
+            local extraOffset = math.max(0, safeRadius - rWork)
+            local trulyRound = aspectRatio <= 1.45 and circularity >= 0.72
+            local minExtra = effTow > 0 and 0.05 or 0.25
+            if extraOffset > minExtra or (trulyRound and rWork < turnRadius + 1.0 and safeRadius >= rWork) then
+                local placed = false
+                local offsetVec = CourseGenerator.FieldworkCourseHelper.getOffsetVectorForHeadland(clockwise, true)
+                for _, frac in ipairs({1.0, 0.85, 0.70, 0.50, 0.25}) do
+                    local targetR = rWork + extraOffset * frac
+                    local candidate
+                    if trulyRound then
+                        candidate = buildCirclePolygon(ocx, ocy, targetR, clockwise)
+                    else
+                        candidate = CourseGenerator.Offset.generate(innerPoly:clone(), offsetVec, extraOffset * frac)
+                        if candidate and #candidate >= 3 then
+                            candidate:calculateProperties()
+                            local candR = math.sqrt(math.max(0, candidate:getArea() or 0) / math.pi)
+                            if candR < targetR - 0.25 then
+                                local topUp = CourseGenerator.Offset.generate(candidate, offsetVec, (targetR - candR) * 0.85)
+                                if topUp and #topUp >= 3 then candidate = topUp end
+                            end
+                            CourseGenerator.SplineHelper.smooth(candidate, 1, 1, #candidate)
+                            candidate:ensureMaximumEdgeLength(CourseGenerator.cMaxEdgeLength)
+                            candidate:calculateProperties()
+                        end
+                    end
+                    if candidate and #candidate >= 3 then
+                        local finalR = math.sqrt(math.max(0, candidate:getArea() or 0) / math.pi)
+                        local crossesAvoid = avoid and candidate:intersects(avoid)
+                        local crossesField = fieldBoundary and fieldBoundary ~= avoid and candidate:intersects(fieldBoundary)
+                        local crossesIsland = self.boundary and candidate:intersects(self.boundary)
+                        if not crossesAvoid and not crossesField and not crossesIsland and
+                                (candidate:getArea() or 0) >= innerArea * 0.98 and
+                                (candidate:isClockwise() == nil or candidate:isClockwise() == clockwise) then
+                            self.bypassPolygon = candidate
+                            self.bypassWidenedForTow = (towLength > 0)
+                            if trulyRound then
+                                candidate.circleCenter = {x = ocx, y = ocy}
+                                candidate.circleRadius = targetR
+                            end
+                            candidate.widenedForTow = self.bypassWidenedForTow
+                            if self.bypassWidenedForTow then
+                                candidate:setAttribute(nil, CourseGenerator.WaypointAttributes.setIslandBypassWidened, turnSign)
+                            end
+                            self.smallIslandCanCircle = finalR >= math.min(safeRadius, turnRadius) - 0.6
+                            placed = true
+                            self.logger:debug('Widened compact island bypass (%s, aspect %.2f, circ %.2f): rWork %.1f -> safe %.1f (actual %.1f, circle %s)',
+                                    trulyRound and 'circle' or 'offset', aspectRatio, circularity, rWork, safeRadius, finalR, tostring(self.smallIslandCanCircle))
+                            break
+                        end
+                    end
+                end
+                if not placed then
+                    self.smallIslandCanCircle = (rWork >= turnRadius * 0.95) and (effTow <= 0 or rOff <= rWork + 1.5)
+                end
+            else
+                if trulyRound then
+                    -- Even when no widening is needed (e.g. large round island with mounted tool),
+                    -- attach circle metadata so entry/exit tangent fillets stay silky smooth.
+                    innerPoly.circleCenter = {x = ocx, y = ocy}
+                    innerPoly.circleRadius = rWork
+                end
+                self.smallIslandCanCircle = (rWork >= turnRadius * 0.95)
+            end
+        elseif rWork > 0.1 then
+            -- Elongated / irregular island (aspectRatio > 1.75 or circularity < 0.60):
+            -- Wide curvature window >= max(halfWidth, 5 m) + 2-pass smoothing keeps
+            -- straight sides strictly on W/2 while flaring curved ends smoothly.
+            local work = innerPoly:clone()
+            work:splitEdges(2.5)
+            work:calculateProperties()
+            local n = #work
+            local maxDelta = 0
+            local rawDelta = {}
+            if n >= 3 then
+                local perim = work:getLength()
+                local halfWin = math.min(perim * 0.35, math.max(halfWidth, 5.0))
+                local cwSign = clockwise and -1 or 1
+                local maxCurvRadius = math.max(2.5 * turnRadius, 3.0 * effTow, 12)
+                for idx = 1, n do
+                    local turnSum, dB, dF = 0, 0, 0
+                    local function addVert(vIdx, weight)
+                        local convex = work:at(vIdx).dA * cwSign
+                        if convex > 0 then turnSum = turnSum + convex * weight end
+                    end
+                    addVert(idx, 1.0)
+                    local kB = idx
+                    while dB < halfWin and kB > idx - math.floor(n / 2) do
+                        local eLen = work:at(kB - 1):getExitEdge():getLength()
+                        if dB + eLen > halfWin * 1.15 and dB > 0 then break end
+                        if kB < idx then addVert(kB, 0.5) end
+                        dB = dB + eLen
+                        kB = kB - 1
+                        addVert(kB, 0.5)
+                    end
+                    local kF = idx
+                    while dF < halfWin and kF < idx + math.floor(n / 2) do
+                        local eLen = work:at(kF):getExitEdge():getLength()
+                        if dF + eLen > halfWin * 1.15 and dF > 0 then break end
+                        if kF > idx then addVert(kF, 0.5) end
+                        dF = dF + eLen
+                        kF = kF + 1
+                        addVert(kF, 0.5)
+                    end
+                    local arcLen = dB + dF
+                    local delta = 0
+                    if arcLen > 0.5 and turnSum >= math.rad(12) then
+                        local rLocal = arcLen / turnSum
+                        if rLocal <= maxCurvRadius then
+                            local rOff = effTow > 0 and math.sqrt(rLocal * rLocal + effTow * effTow) or rLocal
+                            local rNeed = math.max(turnRadius, rOff)
+                            delta = math.max(0, rNeed - rLocal)
+                        end
+                    end
+                    rawDelta[idx] = delta
+                    if delta > maxDelta then maxDelta = delta end
+                end
+            end
+            if maxDelta > 0.25 and n >= 3 then
+                local pass1, smoothDelta = {}, {}
+                for idx = 1, n do
+                    local sum, wsum = 0, 0
+                    for k = -2, 2 do
+                        local w = 3 - math.abs(k)
+                        sum = sum + rawDelta[((idx - 1 + k) % n) + 1] * w
+                        wsum = wsum + w
+                    end
+                    pass1[idx] = sum / wsum
+                end
+                for idx = 1, n do
+                    local sum, wsum = 0, 0
+                    for k = -2, 2 do
+                        local w = 3 - math.abs(k)
+                        sum = sum + pass1[((idx - 1 + k) % n) + 1] * w
+                        wsum = wsum + w
+                    end
+                    smoothDelta[idx] = sum / wsum
+                end
+                local placed = false
+                local normSign = clockwise and 1 or -1
+                for _, frac in ipairs({1.0, 0.75, 0.5, 0.25}) do
+                    local pts = {}
+                    for idx = 1, n do
+                        local v = work:at(idx)
+                        local h1 = v:getEntryEdge():getHeading()
+                        local h2 = v:getExitEdge():getHeading()
+                        local nx = normSign * (-math.sin(h1) - math.sin(h2))
+                        local ny = normSign * (math.cos(h1) + math.cos(h2))
+                        local len = math.sqrt(nx * nx + ny * ny)
+                        if len > 1e-6 then
+                            nx, ny = nx / len, ny / len
+                        else
+                            nx, ny = normSign * (-math.sin(h1)), normSign * math.cos(h1)
+                        end
+                        local d = smoothDelta[idx] * frac
+                        pts[idx] = Vertex(v.x + nx * d, v.y + ny * d)
+                    end
+                    local candidate = Polygon(pts)
+                    candidate:calculateProperties()
+                    candidate:removeSelfIntersections()
+                    CourseGenerator.SplineHelper.smooth(candidate, 1, 1, #candidate)
+                    candidate:ensureMinimumEdgeLength(CourseGenerator.cMinEdgeLength)
+                    candidate:ensureMaximumEdgeLength(CourseGenerator.cMaxEdgeLength)
+                    candidate:calculateProperties()
+                    local crossesAvoid = avoid and candidate:intersects(avoid)
+                    local crossesField = fieldBoundary and fieldBoundary ~= avoid and candidate:intersects(fieldBoundary)
+                    local crossesIsland = self.boundary and candidate:intersects(self.boundary)
+                    if #candidate >= 3 and not crossesAvoid and not crossesField and not crossesIsland and
+                            (candidate:getArea() or 0) > innerArea and
+                            (candidate:isClockwise() == nil or candidate:isClockwise() == clockwise) then
+                        self.bypassPolygon = candidate
+                        self.bypassWidenedForTow = (towLength > 0)
+                        candidate.widenedForTow = self.bypassWidenedForTow
+                        if self.bypassWidenedForTow then
+                            candidate:setAttribute(nil, CourseGenerator.WaypointAttributes.setIslandBypassWidened, turnSign)
+                        end
+                        self.smallIslandCanCircle = true
+                        placed = true
+                        self.logger:debug('Widened elongated island bypass (aspect %.2f, maxDelta %.1f m, frac %.2f, circle true)',
+                                aspectRatio, maxDelta, frac)
+                        break
+                    end
+                end
+                if not placed then
+                    self.smallIslandCanCircle = (rWork >= turnRadius * 0.95)
+                end
+            else
+                self.smallIslandCanCircle = (rWork >= turnRadius * 0.95)
+            end
+        end
+    end
+end
+
+function Island:getSmallIslandBypassPolygon()
+    return self.bypassPolygon or (self.headlands[1] and self.headlands[1]:getPolygon())
+end
+
+function Island:canCircleSmallIsland()
+    return self.smallIslandCanCircle ~= false
 end
 
 function Island:getHeadlands()

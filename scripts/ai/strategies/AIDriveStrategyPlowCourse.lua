@@ -191,8 +191,11 @@ function AIDriveStrategyPlowCourse:getTurnEndSideOffset(isHeadlandTurn)
 end
 
 function AIDriveStrategyPlowCourse:updateFieldworkOffset(course)
-    --- Ignore the tool offset setting.
-    course:setOffset((self.aiOffsetX or 0), (self.aiOffsetZ or 0))
+    -- The plow controls its own side. Add only the steering profile whose
+    -- complete work and collision sweeps passed for this main-course bend.
+    -- Turn maneuvers, reversing, alignment and repair paths own their offsets.
+    local curve = self.fieldArcs and self.fieldArcs:steering(course)
+    course:setOffset(self.aiOffsetX or 0, self.aiOffsetZ or 0, curve)
 end
 
 --- When we return from a turn, the offset is reverted and should immediately set, not waiting

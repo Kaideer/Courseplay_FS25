@@ -176,7 +176,16 @@ function CourseDataSourceDisplay:init(course, wrapper)
 end
 
 function CourseDataSourceDisplay:getPoint(ix)
-	return self.course:getWaypoint(ix)
+	local wp = self.course:getWaypoint(ix)
+	if wp and not self.courseWrapper and wp.getOffsetPosition then
+		local curve = (self.course.workCurve and self.course.workCurve[ix]) or
+				(wp.attributes and wp.attributes.cpPreviewOffset)
+		if type(curve) == 'number' and math.abs(curve) > 1e-4 then
+			local x, y, z = wp:getOffsetPosition(curve, 0)
+			return {x = x, y = y, z = z}
+		end
+	end
+	return wp
 end
 
 function CourseDataSourceDisplay:getNumberOfPoints()

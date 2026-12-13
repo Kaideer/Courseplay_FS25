@@ -24,6 +24,16 @@ end
 function WaypointAttributes:isIslandBypass()
     return self.islandBypass
 end
+
+---@return boolean true if this small-island bypass path already includes towed off-tracking widening
+function WaypointAttributes:isIslandBypassWidened()
+    return self.islandBypassWidened == true
+end
+
+---@return number|nil turning direction of the widened island circle (-1 CW / right, +1 CCW / left)
+function WaypointAttributes:getIslandBypassWidenedTurn()
+    return self.islandBypassWidenedTurn
+end
 ---@return boolean true if this waypoint is on a section leading from one headland to the next
 function WaypointAttributes:isHeadlandTransition()
     return self.headlandTransition
@@ -154,6 +164,18 @@ function WaypointAttributes:setIslandBypass()
     self.islandBypass = true
 end
 
+function WaypointAttributes:setIslandBypassWidened(turnSign)
+    self.islandBypassWidened = true
+    if turnSign == -1 or turnSign == 1 then
+        self.islandBypassWidenedTurn = turnSign
+    end
+end
+
+function WaypointAttributes:clearIslandBypassWidened()
+    self.islandBypassWidened = nil
+    self.islandBypassWidenedTurn = nil
+end
+
 function WaypointAttributes:setHeadlandTransition()
     self.headlandTransition = true
 end
@@ -276,6 +298,9 @@ function WaypointAttributes.registerXmlSchema(schema, key)
     schema:register(XMLValueType.BOOL, key .. '#usePathfinderToThisWaypoint', '')
     schema:register(XMLValueType.STRING, key .. '#boundaryId', '')
     schema:register(XMLValueType.STRING, key .. '#atBoundaryId', '')
+    schema:register(XMLValueType.BOOL, key .. '#islandBypassWidened', '')
+    schema:register(XMLValueType.INT, key .. '#islandBypassWidenedTurn', '')
+    schema:register(XMLValueType.FLOAT, key .. '#cpPreviewOffset', '')
 end
 
 function WaypointAttributes:setXmlValue(xmlFile, key)
@@ -301,6 +326,11 @@ function WaypointAttributes:setXmlValue(xmlFile, key)
     CpUtil.setXmlValue(xmlFile, key .. '#usePathfinderToThisWaypoint', self.usePathfinderToThisWaypoint)
     CpUtil.setXmlValue(xmlFile, key .. '#boundaryId', self.boundaryId)
     CpUtil.setXmlValue(xmlFile, key .. '#atBoundaryId', self.atBoundaryId)
+    CpUtil.setXmlValue(xmlFile, key .. '#islandBypassWidened', self.islandBypassWidened)
+    CpUtil.setXmlValue(xmlFile, key .. '#islandBypassWidenedTurn', self.islandBypassWidenedTurn)
+    if type(self.cpPreviewOffset) == 'number' and math.abs(self.cpPreviewOffset) > 1e-4 then
+        xmlFile:setValue(key .. '#cpPreviewOffset', math.floor(self.cpPreviewOffset * 1000 + 0.5) / 1000)
+    end
 end
 
 function WaypointAttributes:writeStream(streamId)
@@ -317,6 +347,11 @@ function WaypointAttributes:writeStream(streamId)
     CpUtil.streamWriteBool(streamId, self.usePathfinderToThisWaypoint)
     CpUtil.streamWriteString(streamId, self.boundaryId)
     CpUtil.streamWriteString(streamId, self.atBoundaryId)
+    CpUtil.streamWriteBool(streamId, self.islandBypassWidened)
+    CpUtil.streamWriteInt32(streamId, self.islandBypassWidenedTurn)
+    local hasPreview = type(self.cpPreviewOffset) == 'number' and math.abs(self.cpPreviewOffset) > 1e-4
+    CpUtil.streamWriteBool(streamId, hasPreview)
+    if hasPreview then streamWriteFloat32(streamId, self.cpPreviewOffset) end
 end
 
 function WaypointAttributes.createFromStream(streamId)
@@ -334,6 +369,11 @@ function WaypointAttributes.createFromStream(streamId)
     attributes.usePathfinderToThisWaypoint = CpUtil.streamReadBool(streamId)
     attributes.boundaryId = CpUtil.streamReadString(streamId)
     attributes.atBoundaryId = CpUtil.streamReadString(streamId)
+    attributes.islandBypassWidened = CpUtil.streamReadBool(streamId)
+    attributes.islandBypassWidenedTurn = CpUtil.streamReadInt32(streamId)
+    if CpUtil.streamReadBool(streamId) then
+        attributes.cpPreviewOffset = streamReadFloat32(streamId)
+    end
     return attributes
 end
 
@@ -353,6 +393,9 @@ function WaypointAttributes.createFromXmlFile(xmlFile, key)
     attributes.usePathfinderToThisWaypoint = xmlFile:getValue(key .. '#usePathfinderToThisWaypoint') 
     attributes.boundaryId = xmlFile:getValue(key .. '#boundaryId') 
     attributes.atBoundaryId = xmlFile:getValue(key .. '#atBoundaryId') 
+    attributes.islandBypassWidened = xmlFile:getValue(key .. '#islandBypassWidened')
+    attributes.islandBypassWidenedTurn = xmlFile:getValue(key .. '#islandBypassWidenedTurn')
+    attributes.cpPreviewOffset = xmlFile:getValue(key .. '#cpPreviewOffset')
     return attributes
 end
 

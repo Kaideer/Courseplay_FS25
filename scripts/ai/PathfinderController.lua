@@ -124,6 +124,14 @@ function PathfinderController:reset()
     self.startedAt = 0
 end
 
+-- Abandon a suspended search without resuming its coroutine or invoking a
+-- completion callback for a course that is no longer active.
+function PathfinderController:cancel()
+    self.pathfinder, self.currentPathfinderCall, self.currentContext = nil, nil, nil
+    self:registerListeners(nil, nil)
+    self:reset()
+end
+
 function PathfinderController:update(dt)
     if self:isActive() then
         --- Applies coroutine for path finding

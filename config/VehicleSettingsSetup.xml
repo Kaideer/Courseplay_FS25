@@ -29,8 +29,19 @@
 		<Setting classType="AIParameterBooleanSetting" name="fuelSave" defaultBool="true" isExpertModeOnly="true"/>
 		<!--Restart course at end-->
 		<Setting classType="AIParameterBooleanSetting" name="restartCourseAtEnd" defaultBool="false" isExpertModeOnly="true"/>
-		<!--Turn on Field-->
-		<Setting classType="AIParameterBooleanSetting" name="turnOnField" defaultBool="true" isVisible="areCourseSettingsVisible"/>
+		<!-- Keep the old name and network slot. Display order is independent of the legacy boolean indices. -->
+		<Setting classType="AIParameterFieldBoundaryMode" name="turnOnField" default="3" isVisible="areCourseSettingsVisible">
+			<Values>
+				<Value>3</Value>
+				<Value>2</Value>
+				<Value>1</Value>
+			</Values>
+			<Texts>
+				<Text>smart</Text>
+				<Text>strict</Text>
+				<Text>outside</Text>
+			</Texts>
+		</Setting>
 		<!--Avoid Fruit-->
 		<Setting classType="AIParameterBooleanSetting" name="avoidFruit" defaultBool="true" isExpertModeOnly="true"/>
 		<Setting classType="AIParameterBooleanSetting" name="useJps" defaultBool="true" isExpertModeOnly="true"/>
@@ -46,19 +57,31 @@
 		<!--Fold at End-->
 		<Setting classType="AIParameterBooleanSetting" name="foldImplementAtEnd" defaultBool="true" isExpertModeOnly="true" isVisible="areCourseSettingsVisible"/>
 		<!--Return to Start-->
-		<Setting classType="AIParameterBooleanSetting" name="returnToStart" defaultBool="false" isExpertModeOnly="true" isVisible="areCourseSettingsVisable"/>
-		<!--Raise Implement-->
-		<Setting classType="AIParameterBooleanSetting" name="raiseImplementLate" vehicleConfiguration="raiseLate" isVisible="areCourseSettingsVisible">
+		<Setting classType="AIParameterBooleanSetting" name="returnToStart" defaultBool="false" isExpertModeOnly="true" isVisible="areCourseSettingsVisible"/>
+		<!-- Keep these names for saves and vehicle events. The two controls share
+		     the same display order, but their legacy booleans have opposite polarity. -->
+		<Setting classType="AIParameterImplementTiming" name="raiseImplementLate" vehicleConfiguration="raiseLate" default="0" isVisible="areCourseSettingsVisible">
+			<Values>
+				<Value>0</Value>
+				<Value>1</Value>
+				<Value>2</Value>
+			</Values>
 			<Texts>
+				<Text>smart</Text>
 				<Text>early</Text>
 				<Text>late</Text>
 			</Texts>
 		</Setting>
-		<!--Lower Implement-->
-		<Setting classType="AIParameterBooleanSetting" name="lowerImplementEarly" vehicleConfiguration="lowerEarly" isVisible="areCourseSettingsVisible">
+		<Setting classType="AIParameterImplementTiming" name="lowerImplementEarly" vehicleConfiguration="lowerEarly" default="0" isVisible="areCourseSettingsVisible">
+			<Values>
+				<Value>0</Value>
+				<Value>1</Value>
+				<Value>2</Value>
+			</Values>
 			<Texts>
-				<Text>late</Text>
+				<Text>smart</Text>
 				<Text>early</Text>
+				<Text>late</Text>
 			</Texts>
 		</Setting>
 		<!--Tool Offset X-->

@@ -241,7 +241,9 @@ local function fieldTask(missing, waiting, server)
     v.cpHold=function(self) table.insert(self.calls,'HOLD') end
     v.stopCurrentAIJob=function(self,msg) eq(msg,'OUT_OF_FILL'); table.insert(self.calls,'STOP') end
     v.setCpInfoTextActive=function() end; v.resetCpActiveInfoText=function() end
-    local t=setmetatable({isServer=server~=false,vehicle=v,waitingForRefillingActive=waiting},CpAITaskFieldWork)
+    local t=CpAITaskFieldWork(server~=false,{smartResumeActive=false})
+    t:setVehicle(v)
+    t.waitingForRefillingActive=waiting
     return t,v,strategy,cp
 end
 test('task proactively holds and reports missing material before startup/work',function()

@@ -55,12 +55,64 @@ end
 ---@param circle boolean when true, make a full circle on the other polygon, else just go around and continue
 ---@return boolean, number true if there was an intersection and we actually went around, index of last vertex
 --- after the bypass
-function FieldworkCourseHelper.bypassSmallIsland(polyline, context, other, startIx, circle)
+function FieldworkCourseHelper.bypassSmallIsland(polyline, context, other, startIx, circle, guardPolygon)
+    local turningRadius = context and context.turningRadius
+    local fieldBoundary = context and context.field and context.field:getBoundary()
     local intersections = polyline:getIntersections(other, startIx)
+    if guardPolygon and guardPolygon ~= other then
+        local idx = 1
+        while intersections[idx] and intersections[idx + 1] do
+            local is1, is2 = intersections[idx], intersections[idx + 1]
+            local sub = Polyline({Vertex.fromVector(is1.is)})
+            for ix = is1.ixA + 1, is2.ixA do sub:append(polyline[ix]:clone()) end
+            sub:append(Vertex.fromVector(is2.is))
+            sub:calculateProperties()
+            local intrudes = false
+            for i = 1, #sub do
+                if guardPolygon:isVectorInside(sub[i]) then intrudes = true break end
+                if i < #sub and guardPolygon:isVectorInside((sub[i] + sub[i + 1]) / 2) then intrudes = true break end
+            end
+            if not intrudes then
+                local hits = sub:getIntersections(guardPolygon, 1)
+                intrudes = hits ~= nil and #hits > 0
+            end
+            if intrudes then
+                return polyline:goAroundBetweenIntersections(other, circle, is1, is2, turningRadius, fieldBoundary)
+            end
+            idx = idx + 2
+        end
+        if intersections[idx] and not intersections[idx + 1] then
+            local is1 = intersections[idx]
+            local checkPoly = guardPolygon
+            if checkPoly:isVectorInside(polyline[#polyline]) then
+                polyline.logger:debug('End of row is on an island, removing all vertices after index %d (of %d)',
+                        is1.ixA, #polyline)
+                CourseGenerator.addDebugPoint(polyline[is1.ixA], tostring(is1.ixA))
+                CourseGenerator.addDebugPoint(polyline[#polyline], tostring(polyline[#polyline]))
+                polyline:cutEndAtIx(is1.ixA)
+                polyline:append(is1.is)
+                polyline:calculateProperties()
+                FieldworkCourseHelper.adjustLengthAtEnd(polyline, context, is1:getAngle())
+                polyline:setAttribute(#polyline, CourseGenerator.WaypointAttributes.setUsePathfinderToNextWaypoint)
+                return false
+            elseif checkPoly:isVectorInside(polyline[1]) then
+                polyline.logger:debug('Start of row is on an island, removing all vertices up to index %d (of %d)',
+                        is1.ixA, #polyline)
+                CourseGenerator.addDebugPoint(polyline[is1.ixA], tostring(is1.ixA))
+                polyline:cutStartAtIx(is1.ixA + 1)
+                polyline:prepend(is1.is)
+                polyline:calculateProperties()
+                FieldworkCourseHelper.adjustLengthAtStart(polyline, context, is1:getAngle())
+                polyline:setAttribute(1, CourseGenerator.WaypointAttributes.setUsePathfinderToThisWaypoint)
+                return false
+            end
+        end
+        return false
+    end
     local is1, is2 = intersections[1], intersections[2]
     if is1 and is2 then
         -- we cross other completely, none of our ends are within other, there may be more intersections with other though
-        return polyline:goAroundBetweenIntersections(other, circle, is1, is2)
+        return polyline:goAroundBetweenIntersections(other, circle, is1, is2, turningRadius, fieldBoundary)
     elseif is1 then
         -- there is one intersection only, one of our ends is within other, and there are no more intersections with other
         -- so, the end of the row is on the island, we have to move it out of the island

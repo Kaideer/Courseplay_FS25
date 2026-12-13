@@ -14,7 +14,18 @@ function testIsland()
     local boundary = Polygon({Vertex(-100, -100), Vertex(100, -100), Vertex(100, 100), Vertex(-100, 100)})
     local field = CourseGenerator.Field('test', 1, boundary)
     local islandVertices = CourseGenerator.Island.findIslands(field)
-    -- theoretically, the island should have 10,000 vertices but due to the half grid spacing we lose one row.
-    lu.assertEquals(#islandVertices, 9900)
+    -- The closed square includes both endpoints of each metre grid line.
+    -- Check the complete lattice so duplicates cannot hide a missing row.
+    lu.assertEquals(#islandVertices, 101 * 101)
+    local seen = {}
+    for _, v in ipairs(islandVertices) do
+        local x, y = math.floor(v.x + 0.5), math.floor(v.y + 0.5)
+        lu.assertAlmostEquals(v.x, x, lu.EPS)
+        lu.assertAlmostEquals(v.y, y, lu.EPS)
+        lu.assertTrue(math.abs(x) <= 50 and math.abs(y) <= 50)
+        local index = (x + 50) * 101 + (y + 50)
+        lu.assertNil(seen[index])
+        seen[index] = true
+    end
 end
 os.exit(lu.LuaUnit.run())

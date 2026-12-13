@@ -126,8 +126,8 @@
 			<Text language="en"><![CDATA[Start at:]]></Text>
 		</Translation>
 		<Translation name="CP_fieldWorkJobParameters_startAt_tooltip">
-			<Text language="de"><![CDATA[Wo die Arbeit gestartet wird.]]></Text>
-			<Text language="en"><![CDATA[Where to start field work.]]></Text>
+			<Text language="de"><![CDATA[Startpunkt wählen. Nach dem Laden „Intelligent fortsetzen“ starten, um den ursprünglichen Bereich zu prüfen und offene Abschnitte und Fehlstellen zu bearbeiten. Ein neuer Kurs ist nicht nötig.]]></Text>
+			<Text language="en"><![CDATA[Choose where to start. After loading a save, start Smart resume to recheck the original area and work only unfinished sections and gaps. No new course is required.]]></Text>
 		</Translation>
 		<Translation name="CP_fieldWorkJobParameters_startAt_nearest">
 			<Text language="de"><![CDATA[Nahester Wegpunkt]]></Text>
@@ -138,8 +138,12 @@
 			<Text language="en"><![CDATA[first waypoint]]></Text>
 		</Translation>
 		<Translation name="CP_fieldWorkJobParameters_startAt_last">
-			<Text language="de"><![CDATA[Letzter Wegpunkt]]></Text>
-			<Text language="en"><![CDATA[last waypoint]]></Text>
+			<Text language="de"><![CDATA[Zuletzt bearbeiteter Wegpunkt]]></Text>
+			<Text language="en"><![CDATA[last worked waypoint]]></Text>
+		</Translation>
+		<Translation name="CP_fieldWorkJobParameters_startAt_smartResume">
+			<Text language="de"><![CDATA[Intelligent fortsetzen]]></Text>
+			<Text language="en"><![CDATA[Smart resume]]></Text>
 		</Translation>
 		<Translation name="CP_fieldWorkJobParameters_startAt_bunkerSilo">
 			<Text language="de"><![CDATA[Bunkersilo-Modus]]></Text>
@@ -381,6 +385,330 @@
 			<Text language="de"><![CDATA[Helfer %s hat die Arbeit gestoppt - Keinen Ballen des gewählten Typs gefunden!]]></Text>
 			<Text language="en"><![CDATA[AI worker %s has stopped work unexpectedly - no bales of selected type found!]]></Text>
 		</Translation>
+		<Translation name="CP_ai_messageWorkIncomplete">
+			<Text language="de"><![CDATA[Helfer %s hat gestoppt. Bitte die verbleibenden Fehlstellen am Feldrand prüfen.]]></Text>
+			<Text language="en"><![CDATA[AI worker %s stopped with unverified work remaining. Check the field edges.]]></Text>
+		</Translation>
+		<Translation name="CP_coverage_show">
+			<Text language="de"><![CDATA[Abdeckung anzeigen]]></Text>
+			<Text language="en"><![CDATA[Show coverage preview]]></Text>
+		</Translation>
+		<Translation name="CP_coverage_hide">
+			<Text language="de"><![CDATA[Abdeckung ausblenden]]></Text>
+			<Text language="en"><![CDATA[Hide coverage preview]]></Text>
+		</Translation>
+		<Translation name="CP_coverage_legend">
+			<Text language="de"><![CDATA[Vorschau · Rasterzellen]]></Text>
+			<Text language="en"><![CDATA[Work preview · Grid cells]]></Text>
+		</Translation>
+		<Translation name="CP_coverage_drawing">
+			<Text language="de"><![CDATA[Vorschau wird vorbereitet…]]></Text>
+			<Text language="en"><![CDATA[Preparing coverage preview…]]></Text>
+		</Translation>
+		<Translation name="CP_coverage_covered">
+			<Text language="de"><![CDATA[Voraussichtlich bearbeitet]]></Text>
+			<Text language="en"><![CDATA[Expected coverage]]></Text>
+		</Translation>
+		<Translation name="CP_coverage_overlap">
+			<Text language="de"><![CDATA[Überlappung]]></Text>
+			<Text language="en"><![CDATA[Overlap]]></Text>
+		</Translation>
+		<Translation name="CP_coverage_missed">
+			<Text language="de"><![CDATA[Fehlstelle]]></Text>
+			<Text language="en"><![CDATA[Predicted gap]]></Text>
+		</Translation>
+		<Translation name="CP_coverage_blocked">
+			<Text language="de"><![CDATA[Gesperrt / Hindernis]]></Text>
+			<Text language="en"><![CDATA[Blocked / excluded]]></Text>
+		</Translation>
+		<Translation name="CP_coverage_unknown">
+			<Text language="de"><![CDATA[Feldzustand ungeklärt]]></Text>
+			<Text language="en"><![CDATA[Field state unknown]]></Text>
+		</Translation>
+		<Translation name="CP_coverage_reason_crop">
+			<Text language="de"><![CDATA[Geschützte Kultur]]></Text>
+			<Text language="en"><![CDATA[Protected crop]]></Text>
+		</Translation>
+		<Translation name="CP_coverage_reason_permission">
+			<Text language="de"><![CDATA[Keine Arbeitsberechtigung]]></Text>
+			<Text language="en"><![CDATA[No permission to work here]]></Text>
+		</Translation>
+		<Translation name="CP_coverage_reason_obstacle">
+			<Text language="de"><![CDATA[Hindernis im Arbeitsbereich]]></Text>
+			<Text language="en"><![CDATA[Physical obstruction]]></Text>
+		</Translation>
+		<Translation name="CP_coverage_noDemand">
+			<Text language="de"><![CDATA[Keine Arbeit in diesem Bereich nötig]]></Text>
+			<Text language="en"><![CDATA[No work needed in this area]]></Text>
+		</Translation>
+		<Translation name="CP_coverage_cropProtected">
+			<Text language="de"><![CDATA[Diese Arbeit würde eine geschützte Kultur beeinträchtigen. Wachstumsstufe und Gerät prüfen.]]></Text>
+			<Text language="en"><![CDATA[The selected operation would affect a protected crop. Check the crop stage and implement.]]></Text>
+		</Translation>
+		<Translation name="CP_fieldwork_unverified">
+			<Text language="de"><![CDATA[Arbeit angehalten. Gerät, Zugriffsrechte oder Freiraum konnten nicht geprüft werden. Gespann und Feld prüfen.]]></Text>
+			<Text language="en"><![CDATA[Work stopped. Courseplay could not verify the implement, ground access or clearance. Check the equipment and field.]]></Text>
+		</Translation>
+		<Translation name="CP_fieldwork_noAccess">
+			<Text language="de"><![CDATA[Arbeit angehalten. Diesem Hof fehlt die Berechtigung für diese Arbeit. Landrechte und Aufträge prüfen.]]></Text>
+			<Text language="en"><![CDATA[Work stopped. This farm does not have permission for this operation here. Check land access and contracts.]]></Text>
+		</Translation>
+		<Translation name="CP_coverage_reason_budget">
+			<Text language="de"><![CDATA[Planungslimit erreicht]]></Text>
+			<Text language="en"><![CDATA[Touch-up planning limit reached]]></Text>
+		</Translation>
+		<Translation name="CP_coverage_reason_blocked">
+			<Text language="de"><![CDATA[Sicherheit oder Zugriff begrenzt]]></Text>
+			<Text language="en"><![CDATA[Safety or access restrictions]]></Text>
+		</Translation>
+		<Translation name="CP_coverage_reason_unsupported">
+			<Text language="de"><![CDATA[Gerät für Nacharbeit ungeeignet]]></Text>
+			<Text language="en"><![CDATA[No safe touch-up with this tool]]></Text>
+		</Translation>
+		<Translation name="CP_coverage_reason_unknown">
+			<Text language="de"><![CDATA[Feld- oder Gerätedaten fehlen]]></Text>
+			<Text language="en"><![CDATA[Field or tool data unverified]]></Text>
+		</Translation>
+		<Translation name="CP_coverage_reason_restricted">
+			<Text language="de"><![CDATA[Nur im gewählten Teilbereich]]></Text>
+			<Text language="en"><![CDATA[Limited to the selected area]]></Text>
+		</Translation>
+		<Translation name="CP_coverage_unreachable">
+			<Text language="de"><![CDATA[Keine sichere Nacharbeit]]></Text>
+			<Text language="en"><![CDATA[No safe touch-up]]></Text>
+		</Translation>
+		<Translation name="CP_coverage_course">
+			<Text language="de"><![CDATA[Kurs und Nacharbeit]]></Text>
+			<Text language="en"><![CDATA[Course and touch-up lines]]></Text>
+		</Translation>
+		<Translation name="CP_coverage_review">
+			<Text language="de"><![CDATA[Restflächen im Betrieb prüfen]]></Text>
+			<Text language="en"><![CDATA[Some areas need a field check]]></Text>
+		</Translation>
+		<Translation name="CP_coverage_estimate">
+			<Text language="de"><![CDATA[Prognose vor der Feldprüfung]]></Text>
+			<Text language="en"><![CDATA[Estimate only. Verify on the field.]]></Text>
+		</Translation>
+		<Translation name="CP_coverage_overview">
+			<Text language="de"><![CDATA[Übersicht · Für Details zoomen]]></Text>
+			<Text language="en"><![CDATA[Overview · Zoom in for detail]]></Text>
+		</Translation>
+		<Translation name="CP_coverage_missing">
+			<Text language="de"><![CDATA[Für diesen Kurs gibt es keine gültige Vorschau. Den Kurs mit den aktuellen Geräten und Einstellungen neu berechnen.]]></Text>
+			<Text language="en"><![CDATA[No current preview for this course. Generate a course with the current equipment and settings.]]></Text>
+		</Translation>
+		<Translation name="CP_coverage_partial">
+			<Text language="de"><![CDATA[Die Vorschau zeigt Fehlstellen oder ungeklärte Bereiche. Nach Arbeitsbeginn wird der Feldzustand geprüft. Ist keine sichere Nacharbeit möglich, bleibt der Hinweis bestehen.]]></Text>
+			<Text language="en"><![CDATA[The preview shows gaps or uncertain areas. Courseplay will check field conditions after work starts and flag any areas it cannot safely touch up.]]></Text>
+		</Translation>
+		<Translation name="CP_coverage_progress">
+			<Text language="de"><![CDATA[Voraussichtliche Abdeckung wird geprüft (%d%%). Mit Zurück abbrechen.]]></Text>
+			<Text language="en"><![CDATA[Checking expected coverage (%d%%). Press Back to cancel.]]></Text>
+		</Translation>
+		<Translation name="CP_coverage_cancelled">
+			<Text language="de"><![CDATA[Abdeckungsprüfung abgebrochen.]]></Text>
+			<Text language="en"><![CDATA[Coverage check cancelled.]]></Text>
+		</Translation>
+		<Translation name="CP_coverage_timeout">
+			<Text language="de"><![CDATA[Die Kursberechnung hat zu lange gedauert. Prüfung abgebrochen. Feldgrenze und Geräteeinstellungen prüfen.]]></Text>
+			<Text language="en"><![CDATA[Course generation timed out. The scan was cancelled. Check the field boundary and implement settings.]]></Text>
+		</Translation>
+		<Translation name="CP_coverage_incomplete">
+			<Text language="de"><![CDATA[Teile des ursprünglichen Arbeitsbereichs sind noch ungeklärt. Eine sichere Nacharbeit ist nicht möglich. Feld und Gerät prüfen.]]></Text>
+			<Text language="en"><![CDATA[Some of the original work area remains unverified. No safe touch-up is available. Check the field and equipment.]]></Text>
+		</Translation>
+		<Translation name="CP_coverage_folded">
+			<Text language="de"><![CDATA[Gerät eingeklappt. Abdeckung nach dem Ausklappen erneut prüfen.]]></Text>
+			<Text language="en"><![CDATA[Implement folded. Verify the estimate after unfolding.]]></Text>
+		</Translation>
+		<Translation name="CP_coverage_reference">
+			<Text language="de"><![CDATA[Gerät eingeklappt. Die Vorschau nutzt die letzte Messung im ausgeklappten Zustand.]]></Text>
+			<Text language="en"><![CDATA[Implement folded. The estimate uses its last unfolded measurements.]]></Text>
+		</Translation>
+		<Translation name="CP_coverage_refresh">
+			<Text language="de"><![CDATA[Gerät geändert. Abdeckung wird neu berechnet.]]></Text>
+			<Text language="en"><![CDATA[Equipment changed. Updating the coverage estimate.]]></Text>
+		</Translation>
+		<Translation name="CP_coverage_reason_folded">
+			<Text language="de"><![CDATA[Zur Prüfung ausklappen]]></Text>
+			<Text language="en"><![CDATA[Unfold to check coverage]]></Text>
+		</Translation>
+		<Translation name="CP_coverage_reason_reference">
+			<Text language="de"><![CDATA[Letzte ausgeklappte Messung]]></Text>
+			<Text language="en"><![CDATA[Based on last unfolded geometry]]></Text>
+		</Translation>
+		<Translation name="CP_route_island">
+			<Text language="de"><![CDATA[Bei Wegpunkt %d könnte das Gespann eine Insel überfahren. Kurs vor dem Start prüfen.]]></Text>
+			<Text language="en"><![CDATA[The rig may cross an island near waypoint %d. Check the course before starting.]]></Text>
+		</Translation>
+		<Translation name="CP_route_obstacle">
+			<Text language="de"><![CDATA[Ein festes Hindernis liegt im Fahrbereich bei Wegpunkt %d. Kurs vor dem Start prüfen.]]></Text>
+			<Text language="en"><![CDATA[A fixed obstacle intersects the predicted path near waypoint %d. Check the route before starting.]]></Text>
+		</Translation>
+		<Translation name="CP_route_review">
+			<Text language="de"><![CDATA[Platz zum Wenden bei Wegpunkt %d ist noch unklar. Der Helfer prüft vor Ort erneut.]]></Text>
+			<Text language="en"><![CDATA[Turn clearance near waypoint %d is uncertain. The worker will recheck on approach.]]></Text>
+		</Translation>
+		<Translation name="CP_coverage_unavailable">
+			<Text language="de"><![CDATA[Arbeitsflächen des Geräts oder Feldgrenzen sind unklar. Die Vorschau zeigt ungeklärte Bereiche oder ist nicht verfügbar. Die Bearbeitung ist nicht bestätigt.]]></Text>
+			<Text language="en"><![CDATA[The implement work areas or field boundary could not be verified. The preview may show unknown areas or be unavailable. Coverage is unconfirmed.]]></Text>
+		</Translation>
+		<Translation name="CP_coverage_makeup_start">
+			<Text language="de"><![CDATA[Automatische Nacharbeit im geprüften Bereich %d.]]></Text>
+			<Text language="en"><![CDATA[Starting automatic touch-up in reviewed area %d.]]></Text>
+		</Translation>
+		<Translation name="CP_demand_checking">
+			<Text language="de"><![CDATA[Arbeitsbedarf wird geprüft. Mit Zurück abbrechen.]]></Text>
+			<Text language="en"><![CDATA[Checking work needs. Press Back to cancel.]]></Text>
+		</Translation>
+		<Translation name="CP_demand_progress">
+			<Text language="de"><![CDATA[Arbeitsbedarf wird geprüft (%d%%). Mit Zurück abbrechen.]]></Text>
+			<Text language="en"><![CDATA[Checking work needs (%d%%). Press Back to cancel.]]></Text>
+		</Translation>
+		<Translation name="CP_demand_cancelled">
+			<Text language="de"><![CDATA[Prüfung des Arbeitsbedarfs abgebrochen.]]></Text>
+			<Text language="en"><![CDATA[Work scan cancelled.]]></Text>
+		</Translation>
+		<Translation name="CP_demand_unsupported">
+			<Text language="de"><![CDATA[Für dieses Gerät oder diesen Arbeitsgang lässt sich der Bedarf nicht ermitteln. Es wurde nicht auf das gesamte Feld umgestellt.]]></Text>
+			<Text language="en"><![CDATA[This implement or operation does not support demand checks. Full-field work was not selected.]]></Text>
+		</Translation>
+		<Translation name="CP_demand_precision">
+			<Text language="de"><![CDATA[Mit Precision Farming lässt sich der Bedarf für diesen Arbeitsgang nicht zuverlässig prüfen. Es wurde nicht auf das gesamte Feld umgestellt.]]></Text>
+			<Text language="en"><![CDATA[With Precision Farming, the need for this operation cannot be verified reliably. Full-field work was not selected.]]></Text>
+		</Translation>
+		<Translation name="CP_demand_material">
+			<Text language="de"><![CDATA[Material und Fülltyp des Geräts prüfen und erneut scannen.]]></Text>
+			<Text language="en"><![CDATA[Check the material and fill type for the current implement, then scan again.]]></Text>
+		</Translation>
+		<Translation name="CP_demand_unknown">
+			<Text language="de"><![CDATA[Der Arbeitsbedarf konnte nicht sicher ermittelt werden. Der Arbeitsbereich wurde nicht erweitert.]]></Text>
+			<Text language="en"><![CDATA[Work needs could not be verified. The work area was not expanded.]]></Text>
+		</Translation>
+		<Translation name="CP_demand_changed">
+			<Text language="de"><![CDATA[Feld, Gespann oder Einstellungen haben sich geändert. Bitte erneut scannen.]]></Text>
+			<Text language="en"><![CDATA[The field, equipment or settings changed. Scan again.]]></Text>
+		</Translation>
+		<Translation name="CP_demand_blocked">
+			<Text language="de"><![CDATA[Sicheres Arbeiten ist nicht möglich. Feldzugang, Wachstumsstufe, Gerätemodus und Platz prüfen.]]></Text>
+			<Text language="en"><![CDATA[Cannot work safely. Check field access, crop stage, tool mode and clearance.]]></Text>
+		</Translation>
+		<Translation name="CP_demand_empty">
+			<Text language="de"><![CDATA[Im gewählten Bereich wurde kein Bedarf für diesen Arbeitsgang festgestellt.]]></Text>
+			<Text language="en"><![CDATA[No work of this type was found in the selected area.]]></Text>
+		</Translation>
+		<Translation name="CP_demand_invalid">
+			<Text language="de"><![CDATA[Ungültige Feld- oder Gerätedaten. Für die gewählte Arbeit kann kein Kurs erstellt werden.]]></Text>
+			<Text language="en"><![CDATA[Invalid field or equipment data. Cannot generate a course for the selected work.]]></Text>
+		</Translation>
+		<Translation name="CP_demand_noHistory">
+			<Text language="de"><![CDATA[Für dieses Feld und Gespann gibt es weder in der Sitzung noch im Spielstand einen passenden Eintrag. Die Nacharbeit bleibt auf erfasste Flächen beschränkt.]]></Text>
+			<Text language="en"><![CDATA[No usable record for this field and equipment was found in this session or save. Touch-up only will not search elsewhere.]]></Text>
+		</Translation>
+		<Translation name="CP_resume_missing">
+			<Text language="de"><![CDATA[Kein nutzbarer Fortschritt gefunden oder der ursprüngliche Kurs wurde ersetzt. Fahrzeug und Kurs prüfen.]]></Text>
+			<Text language="en"><![CDATA[No usable resume record was found, or the original course was replaced. Check the vehicle and course.]]></Text>
+		</Translation>
+		<Translation name="CP_resume_incompatible">
+			<Text language="de"><![CDATA[Arbeitsgang, Feld oder Gespann passen nicht zum ursprünglichen Auftrag. Fortsetzung gestoppt, Fortschritt bleibt gespeichert.]]></Text>
+			<Text language="en"><![CDATA[The operation, field or equipment does not match the original job. Smart resume stopped and kept the original record.]]></Text>
+		</Translation>
+		<Translation name="CP_resume_uncertain">
+			<Text language="de"><![CDATA[Feldzustand geändert oder Teile des Feldes nicht sicher prüfbar. Fortsetzung gestoppt, Fortschritt bleibt gespeichert. Feld prüfen.]]></Text>
+			<Text language="en"><![CDATA[Field conditions changed or some areas could not be verified. Smart resume stopped and kept the record. Check the field.]]></Text>
+		</Translation>
+		<Translation name="CP_resume_empty">
+			<Text language="de"><![CDATA[Der ursprüngliche Arbeitsbereich wurde geprüft. Es steht keine Arbeit mehr an.]]></Text>
+			<Text language="en"><![CDATA[The original work area has been checked. No work remains.]]></Text>
+		</Translation>
+		<Translation name="CP_resume_checking">
+			<Text language="de"><![CDATA[Offene Abschnitte und Fehlstellen werden geprüft. Zum Abbrechen den Helfer entlassen.]]></Text>
+			<Text language="en"><![CDATA[Checking unfinished sections and gaps. Dismiss the AI worker to cancel.]]></Text>
+		</Translation>
+		<Translation name="CP_resume_partial">
+			<Text language="de"><![CDATA[Nur sicher bearbeitbare Abschnitte werden fortgesetzt. Übrige Flächen bleiben gespeichert. Feld und Gerät prüfen.]]></Text>
+			<Text language="en"><![CDATA[Resuming only the sections that can be worked safely. Other areas remain on record. Check field conditions and equipment.]]></Text>
+		</Translation>
+		<Translation name="CP_resume_cancelled">
+			<Text language="de"><![CDATA[Fortsetzung nicht gestartet. „Intelligent fortsetzen“ als Startpunkt wählen und den Helfer einstellen.]]></Text>
+			<Text language="en"><![CDATA[Smart resume has not started. Select Smart resume as the starting point and hire the AI worker.]]></Text>
+		</Translation>
+		<Translation name="CP_resume_timeout">
+			<Text language="de"><![CDATA[Zeitlimit für die Prüfung erreicht. Der Fortschritt bleibt gespeichert. Feld und Gespann prüfen und erneut versuchen.]]></Text>
+			<Text language="en"><![CDATA[Smart resume timed out. The record was kept. Check the field and equipment, then try again.]]></Text>
+		</Translation>
+		<Translation name="CP_demand_tooLarge">
+			<Text language="de"><![CDATA[Der Arbeitsbereich überschreitet die Prüfgrenze. Bitte eine kleinere Fläche wählen.]]></Text>
+			<Text language="en"><![CDATA[The selected area exceeds the scan limit. Try a smaller area.]]></Text>
+		</Translation>
+		<Translation name="CP_demand_incomplete">
+			<Text language="de"><![CDATA[Die Bearbeitung konnte nicht überall bestätigt werden. Feld prüfen und erneut scannen.]]></Text>
+			<Text language="en"><![CDATA[Work could not be verified in some areas. Check the field and scan again.]]></Text>
+		</Translation>
+		<Translation name="CP_demand_multiplayer">
+			<Text language="de"><![CDATA[Dieser Arbeitsumfang ist im aktuellen Mehrspielermodus nicht verfügbar. Es wurde nicht auf das gesamte Feld umgestellt.]]></Text>
+			<Text language="en"><![CDATA[This work scope is unavailable in the current multiplayer session. Full-field work was not selected.]]></Text>
+		</Translation>
+		<Translation name="CP_demand_special">
+			<Text language="de"><![CDATA[Dieser Kurstyp unterstützt weder bedarfsgerechte Arbeit noch Nacharbeit. Es wurde nicht auf das gesamte Feld umgestellt.]]></Text>
+			<Text language="en"><![CDATA[This course type does not support selective work or touch-ups. Full-field work was not selected.]]></Text>
+		</Translation>
+		<Translation name="CP_demand_rescan">
+			<Text language="de"><![CDATA[Feld mit dem aktuellen Gespann erneut scannen und einen Kurs erstellen.]]></Text>
+			<Text language="en"><![CDATA[Scan again and generate a course for the current field and equipment.]]></Text>
+		</Translation>
+		<Translation name="CP_demand_partial">
+			<Text language="de"><![CDATA[Nur geeignete Abschnitte geladen. Feld und Gerät prüfen und ausgeschlossene Bereiche erneut scannen.]]></Text>
+			<Text language="en"><![CDATA[Only eligible sections were loaded. Check field conditions and the implement, then scan again for excluded areas.]]></Text>
+		</Translation>
+		<Translation name="CP_demand_makeupFailed">
+			<Text language="de"><![CDATA[Für die verbleibenden Flächen konnte kein sicherer Nacharbeitskurs erstellt werden. Feld und Gespann prüfen.]]></Text>
+			<Text language="en"><![CDATA[No safe touch-up course could be planned for the remaining areas. Check the field and equipment.]]></Text>
+		</Translation>
+		<Translation name="CP_demand_invalidCourse">
+			<Text language="de"><![CDATA[Der aktuelle Kurs passt nicht zum gewählten Arbeitsbereich. Bitte einen neuen Kurs erstellen.]]></Text>
+			<Text language="en"><![CDATA[The current course does not match the selected work scope. Generate a new course.]]></Text>
+		</Translation>
+		<Translation name="CP_demand_conditionsChanged">
+			<Text language="de"><![CDATA[Helfer %s hat wegen geänderter Arbeitsbedingungen angehalten. Bitte erneut scannen.]]></Text>
+			<Text language="en"><![CDATA[AI worker %s stopped because working conditions changed. Scan again.]]></Text>
+		</Translation>
+		<Translation name="CP_demand_remaining">
+			<Text language="de"><![CDATA[Helfer %s hat angehalten. Einige Flächen sind noch offen oder ungeprüft. Feld prüfen und erneut scannen.]]></Text>
+			<Text language="en"><![CDATA[AI worker %s stopped. Some areas still need work or could not be verified. Check the field and scan again.]]></Text>
+		</Translation>
+		<Translation name="CP_demand_completed">
+			<Text language="de"><![CDATA[Helfer %s hat bestätigt, dass im gewählten Bereich keine Arbeit mehr ansteht.]]></Text>
+			<Text language="en"><![CDATA[AI worker %s confirmed that no work remains in the selected area.]]></Text>
+		</Translation>
+		<Translation name="CP_fieldwork_route_clearance_warning">
+			<Text language="de"><![CDATA[Wenig Platz bei Wegpunkt %d. Die Durchfahrt wird vor Ort erneut geprüft.]]></Text>
+			<Text language="en"><![CDATA[Limited clearance near waypoint %d. The worker will check again on approach.]]></Text>
+		</Translation>
+		<Translation name="CP_fieldwork_unfinished">
+			<Text language="de"><![CDATA[Bearbeitung von %d Abschnitten nicht bestätigt. Bitte vor der Weiterfahrt prüfen.]]></Text>
+			<Text language="en"><![CDATA[Coverage could not be confirmed for %d sections. Check them before continuing.]]></Text>
+		</Translation>
+		<Translation name="CP_fieldwork_makeup_start">
+			<Text language="de"><![CDATA[Nacharbeit bei Wegpunkt %d wird geplant.]]></Text>
+			<Text language="en"><![CDATA[Planning a cleanup pass near original waypoint %d.]]></Text>
+		</Translation>
+		<Translation name="CP_fieldwork_makeup_done">
+			<Text language="de"><![CDATA[Die Arbeitsgeräte haben alle erfassten Fehlstellen überfahren.]]></Text>
+			<Text language="en"><![CDATA[The working tool has passed over all recorded gaps.]]></Text>
+		</Translation>
+		<Translation name="CP_fieldwork_finish_blocked">
+			<Text language="de"><![CDATA[Hindernis am Arbeitsende bei Wegpunkt %d. Geräte werden angehoben und die Fahrt wird neu geplant.]]></Text>
+			<Text language="en"><![CDATA[Blocked while finishing near waypoint %d. Raising tools and replanning.]]></Text>
+		</Translation>
+		<Translation name="CP_fieldwork_boundary_unsafe">
+			<Text language="de"><![CDATA[Keine sichere Anfahrt am Feldrand bestätigt. Arbeit gestoppt, Fortschritt bleibt erhalten. Feldrand auf Hindernisse prüfen.]]></Text>
+			<Text language="en"><![CDATA[A safe approach at the field edge could not be verified. Work stopped and progress was kept. Check for obstacles.]]></Text>
+		</Translation>
+		<Translation name="CP_fieldwork_corner_incomplete">
+			<Text language="de"><![CDATA[Arbeit gestoppt. Am äußeren Kurvenrand müssen noch Flächen überprüft werden.]]></Text>
+			<Text language="en"><![CDATA[Work stopped. Some areas along the outside of the bend still need to be checked.]]></Text>
+		</Translation>
 		<Translation name="CP_ai_messageErrorNoPathFound">
 			<Text language="de"><![CDATA[Helfer %s hat die Arbeit gestoppt - Keinen Weg gefunden!]]></Text>
 			<Text language="en"><![CDATA[AI worker %s has stopped work unexpectedly - no path found!]]></Text>
@@ -620,8 +948,12 @@
 			<Text language="en"><![CDATA[Raise tools]]></Text>
 		</Translation>
 		<Translation name="CP_vehicle_setting_raiseImplementLate_tooltip">
-			<Text language="de"><![CDATA[Geräte früh oder spät anheben.]]></Text>
-			<Text language="en"><![CDATA[Raise tools early or late at the start of a turn.]]></Text>
+			<Text language="de"><![CDATA[Intelligent berücksichtigt Flächenabdeckung und Platz zum Wenden. Früh nutzt die Vorderkante des Arbeitsbereichs, spät die Hinterkante. Kollisionsprüfung und sicheres Anhalten bleiben aktiv.]]></Text>
+			<Text language="en"><![CDATA[Smart uses coverage and turning space to time the lift. Early uses the front of the work area, Late the rear. Collision checks and safe stops remain active.]]></Text>
+		</Translation>
+		<Translation name="CP_vehicle_setting_raiseImplementLate_smart">
+			<Text language="de"><![CDATA[Intelligent]]></Text>
+			<Text language="en"><![CDATA[Smart]]></Text>
 		</Translation>
 		<Translation name="CP_vehicle_setting_raiseImplementLate_early">
 			<Text language="de"><![CDATA[früh]]></Text>
@@ -636,8 +968,12 @@
 			<Text language="en"><![CDATA[Lower tools]]></Text>
 		</Translation>
 		<Translation name="CP_vehicle_setting_lowerImplementEarly_tooltip">
-			<Text language="de"><![CDATA[Geräte früh oder spät absenken.]]></Text>
-			<Text language="en"><![CDATA[Lower tools early or late at the end of a turn.]]></Text>
+			<Text language="de"><![CDATA[Intelligent berücksichtigt Anfahrt und Absenkzeit. Früh nutzt die Vorderkante des Arbeitsbereichs, spät die Hinterkante. Alle Modi beachten Ausrichtung, Kollisionsprüfung und sicheres Anhalten.]]></Text>
+			<Text language="en"><![CDATA[Smart uses the approach and lowering time. Early uses the front of the work area, Late the rear. All modes require alignment and retain collision checks and safe stops.]]></Text>
+		</Translation>
+		<Translation name="CP_vehicle_setting_lowerImplementEarly_smart">
+			<Text language="de"><![CDATA[Intelligent]]></Text>
+			<Text language="en"><![CDATA[Smart]]></Text>
 		</Translation>
 		<Translation name="CP_vehicle_setting_lowerImplementEarly_early">
 			<Text language="de"><![CDATA[früh]]></Text>
@@ -648,12 +984,24 @@
 			<Text language="en"><![CDATA[late]]></Text>
 		</Translation>
 		<Translation name="CP_vehicle_setting_turnOnField_title">
-			<Text language="de"><![CDATA[Wenden auf dem Feld]]></Text>
-			<Text language="en"><![CDATA[Only turning on the field]]></Text>
+			<Text language="de"><![CDATA[Wendegrenze]]></Text>
+			<Text language="en"><![CDATA[Turning boundary]]></Text>
 		</Translation>
 		<Translation name="CP_vehicle_setting_turnOnField_tooltip">
-			<Text language="de"><![CDATA[Versucht beim Wendemanöver auf dem Feld zu bleiben. Nicht mit allen Geräten möglich. Wenn ausgeschaltet, wird das Gerät nicht rückwärts fahren.]]></Text>
-			<Text language="en"><![CDATA[Only turning on the field. Not possible with all tools. If turned off, the tool won't drive in reverse.]]></Text>
+			<Text language="de"><![CDATA[Intelligent wendet möglichst auf dem Feld. Nur bei geprüftem Freiraum darf das Gespann kurz über den Rand ausschwenken. Kollisionsschutz und Arbeitsbereich bleiben in allen Modi erhalten.]]></Text>
+			<Text language="en"><![CDATA[Smart prefers on-field turns and allows a short swing outside only after checking clearance. All modes retain collision checks and leave the work area unchanged.]]></Text>
+		</Translation>
+		<Translation name="CP_vehicle_setting_turnOnField_smart">
+			<Text language="de"><![CDATA[Intelligent (empfohlen)]]></Text>
+			<Text language="en"><![CDATA[Smart (recommended)]]></Text>
+		</Translation>
+		<Translation name="CP_vehicle_setting_turnOnField_strict">
+			<Text language="de"><![CDATA[Nur auf dem Feld]]></Text>
+			<Text language="en"><![CDATA[On field only]]></Text>
+		</Translation>
+		<Translation name="CP_vehicle_setting_turnOnField_outside">
+			<Text language="de"><![CDATA[Auch außerhalb]]></Text>
+			<Text language="en"><![CDATA[Allow off-field turns]]></Text>
 		</Translation>
 		<Translation name="CP_vehicle_setting_restartCourseAtEnd_title">
 			<Text language="de"><![CDATA[Kurs am Ende neu starten]]></Text>
@@ -964,6 +1312,26 @@
 		<Translation name="CP_vehicle_courseGeneratorSetting_subTitle_island">
 			<Text language="de"><![CDATA[Einstellungen Insel]]></Text>
 			<Text language="en"><![CDATA[Settings island]]></Text>
+		</Translation>
+		<Translation name="CP_vehicle_courseGeneratorSetting_workScope_title">
+			<Text language="de"><![CDATA[Arbeitsbereich]]></Text>
+			<Text language="en"><![CDATA[Work scope]]></Text>
+		</Translation>
+		<Translation name="CP_vehicle_courseGeneratorSetting_workScope_tooltip">
+			<Text language="de"><![CDATA[Den ganzen Kurs bearbeiten oder Abschnitte nach Feldzustand und Gerät auswählen. Nacharbeit prüft mögliche Fehlstellen des letzten Auftrags dieses Fahrzeugs, auch anhand überprüfter Daten aus dem Spielstand.]]></Text>
+			<Text language="en"><![CDATA[Work the full course or select sections by current field and tool conditions. Touch-up only checks possible gaps from this vehicle’s last job, including verified records from a saved game.]]></Text>
+		</Translation>
+		<Translation name="CP_vehicle_courseGeneratorSetting_workScope_full">
+			<Text language="de"><![CDATA[Gesamtes Feld]]></Text>
+			<Text language="en"><![CDATA[Full field]]></Text>
+		</Translation>
+		<Translation name="CP_vehicle_courseGeneratorSetting_workScope_demand">
+			<Text language="de"><![CDATA[Nach Bedarf]]></Text>
+			<Text language="en"><![CDATA[As needed]]></Text>
+		</Translation>
+		<Translation name="CP_vehicle_courseGeneratorSetting_workScope_makeup">
+			<Text language="de"><![CDATA[Nur Nacharbeit]]></Text>
+			<Text language="en"><![CDATA[Touch-up only]]></Text>
 		</Translation>
 		<Translation name="CP_vehicle_courseGeneratorSetting_workWidth_title">
 			<Text language="de"><![CDATA[Arbeitsbreite]]></Text>

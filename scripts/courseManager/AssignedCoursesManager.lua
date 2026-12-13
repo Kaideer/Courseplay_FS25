@@ -15,6 +15,7 @@ function AssignedCoursesManager:registerXmlSchema()
 	self.xmlSchema = XMLSchema.new("AssignedCourses")
 	self.xmlSchema:register(XMLValueType.STRING, self.vehicleXmlKey.."(?)" .. "#name", "Vehicle name")
 	CpCourseManager.registerXmlSchemaValues(self.xmlSchema, self.courseXmlKey)
+    CpResumeStore.register(self.xmlSchema, self.vehicleXmlKey .. "(?).Resume")
 end
 
 --- Every valid vehicle will be added here, the id is needed to delete a sold vehicle form the table.
@@ -47,6 +48,7 @@ function AssignedCoursesManager:saveAssignedCourses(savegameDir)
 				local key = string.format("%s(%d)", self.vehicleXmlKey, ix)
 				xmlFile:setValue(key.."#name", vehicle:getName())
 				vehicle:saveAssignedCpCourses(xmlFile, key..".Course")
+                CpResumeRecord.save(vehicle, courses[1], xmlFile, key .. ".Resume")
 				--- Sets a unique ID to the vehicle, so the assigned courses can be loaded correctly into the vehicle.
 				--- This ID is saved in the CpCourseManager Spec.
 				vehicle:setCpAssignedCoursesID(ix)
@@ -62,6 +64,7 @@ end
 function AssignedCoursesManager:finishedLoading()
 	if self.xmlFile then
 		self.xmlFile:delete()
+        self.xmlFile = nil
 	end
 end
 
@@ -69,14 +72,17 @@ end
 function AssignedCoursesManager:loadAssignedCoursesByVehicle(vehicle, id)
 	if id then
 		CpUtil.debugVehicle(CpDebug.DBG_COURSES, vehicle, "Loading assigned courses, id: %d", id)
+        local path = g_currentMission.missionInfo.savegameDirectory .. "/" .. self.fileName
+        if self.xmlFile and self.filePath ~= path then self:finishedLoading() end
 		if self.xmlFile == nil then
 			-- if not yet open, do it now. We want to avoid closing/opening the file for each vehicle.
-			self.filePath = g_currentMission.missionInfo.savegameDirectory .."/" .. self.fileName
+			self.filePath = path
 			self.xmlFile = XMLFile.loadIfExists("assignedCoursesXmlFile", self.filePath, self.xmlSchema)
 		end
 		if self.xmlFile ~= nil then
 			local key = string.format("%s(%d).Course", self.vehicleXmlKey, id)
 			vehicle:loadAssignedCpCourses(self.xmlFile, key, true)
+            CpResumeRecord.load(vehicle, self.xmlFile, string.format("%s(%d).Resume", self.vehicleXmlKey, id))
 		end
 	else
 		CpUtil.debugVehicle(CpDebug.DBG_COURSES, vehicle, "Has no assigned courses.")

@@ -37,6 +37,7 @@ local function strategy(cls)
         child={aiImplementStartLine=function() table.insert(events, {'LOWER', nil, g_updateLoopIndex}) end}
     }
     local s = setmetatable({vehicle=vehicle, controllers={}, events=events,
+        states=cls and cls.myStates or {}, held={get=function() return false end},
         debug=function() end,
         ppc={getGoalPointPosition=function() return 10, 0, 20 end, isReversing=function() return false end},
         setMaxSpeed=function(self, speed) self.speed=speed end,
@@ -216,6 +217,19 @@ test('field worker lowers once after shared startup without duplicate preparatio
     s.checkProximitySensors=function() end; s.checkDistanceToOtherFieldWorkers=function() end
     s.getCanContinueWork=function() return true end
     Markers={refreshMarkerNodes=function() end}
+    -- The short startup path now checks alignment before and after lowering.
+    -- Keep this worker exactly on the first work line throughout both checks.
+    s.startWaypointIx,s.frontMarkerDistance,s.backMarkerDistance=1,0,-1
+    s.turnNodes={entryCheck=2}
+    s.fieldWorkCourse={setNodeToWaypoint=function(_,node,ix) eq(node,2); eq(ix,1) end,
+        getOffset=function() return 0 end}
+    s.ppc.getCourse=function() return s.fieldWorkCourse end
+    s.vehicle.getAIDirectionNode=function() return 1 end
+    s.getImplementLowerEarly=function() return true end
+    localToLocal=function() return 0,0,0 end
+    WorkStartHandler={maxStartOverrun=0.2,isAlignedForWork=function(_,node,offset)
+        return node==2 and offset==0
+    end}
     s:beginAIWorkStart()
     s:getDriveData(16,0,0,0)
     g_time,g_updateLoopIndex=50,1; s:getDriveData(16,0,0,0)
@@ -230,6 +244,43 @@ test('field worker lowers once after shared startup without duplicate preparatio
     g_time,g_updateLoopIndex=100,6; s:getDriveData(16,0,0,0)
     eq(s.state,s.states.WORKING)
     eq(#s.events,3)
+end)
+
+test('WAITING_FOR_LOWER passes pendingWorkEntry.settled only for verified lowered reverse entry', function()
+    local seenSettled, alignedResult, realignedIx, lastDebug
+    local function runWaitingForLower(settled, aligned)
+        seenSettled, alignedResult, realignedIx, lastDebug = 'unset', aligned, nil, nil
+        local s = strategy(AIDriveStrategyFieldWorkCourse)
+        s.states = AIDriveStrategyFieldWorkCourse.myStates
+        s.state = s.states.WAITING_FOR_LOWER
+        s.updateFieldworkOffset = function() end
+        s.setAITarget = function() end; s.limitSpeed = function() end
+        s.checkProximitySensors = function() end; s.checkDistanceToOtherFieldWorkers = function() end
+        s.getCanContinueWork = function() return true end
+        s.requestWorkStartRealignment = function(_, _, ix) realignedIx = ix end
+        s.debug = function(_, fmt, ...) lastDebug = string.format(fmt, ...) end
+        s.fieldWorkCourse = {}
+        s.ppc.getCourse = function() return s.fieldWorkCourse end
+        s.pendingWorkEntry = {node = 2, offset = 0, ix = 21, settled = settled}
+        Markers = {refreshMarkerNodes = function() end}
+        WorkStartHandler = {
+            isAlignedForWork = function(_, node, offset, errors, isSettled)
+                seenSettled = isSettled
+                if errors then errors.x, errors.yaw, errors.toolX, errors.toolYaw = 0.16, -0.9, 0.25, 0.5 end
+                return alignedResult
+            end
+        }
+        s:getDriveData(16, 0, 0, 0)
+        return s
+    end
+    local s1 = runWaitingForLower(true, true)
+    eq(seenSettled, true); eq(s1.state, s1.states.WORKING); eq(realignedIx, nil)
+    local s2 = runWaitingForLower(true, false)
+    eq(seenSettled, true); eq(realignedIx, 21)
+    assert(lastDebug and lastDebug:find('WAITING_FOR_LOWER', 1, true) and lastDebug:find('settled true', 1, true))
+    local s3 = runWaitingForLower(nil, false)
+    eq(seenSettled, nil); eq(realignedIx, 21)
+    assert(lastDebug and lastDebug:find('settled false', 1, true))
 end)
 
 for name, cls in pairs({field=AIDriveStrategyFieldWorkCourse, combine=AIDriveStrategyCombineCourse,

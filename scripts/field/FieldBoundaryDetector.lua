@@ -3,6 +3,13 @@
 ---@class FieldBoundaryDetector
 FieldBoundaryDetector = CpObject()
 
+-- Only an actual GIANTS detection samples the ground raster. Custom
+-- polygons, copied courses and saved boundaries keep exact user limits.
+local detected = setmetatable({}, {__mode='k'})
+function FieldBoundaryDetector.isDetectedOutline(polygon)
+    return detected[polygon] == true
+end
+
 --- Create a FieldBoundaryDetector instance and start the detection immediately. The detection is an asynchronous
 --- process and FieldBoundaryDetector:update() must be called until it returns false to get the result.
 ---
@@ -35,6 +42,7 @@ function FieldBoundaryDetector:init(x, z, vehicle)
             self.logger:info('Field boundary detection successful after %d updates, %d boundary points and %d islands',
                     self.updates, #courseField.fieldRootBoundary.boundaryLine, #courseField.islands)
             self.fieldPolygon = self:_getAsVertices(courseField.fieldRootBoundary.boundaryLine)
+            detected[self.fieldPolygon] = true
             self.islandPolygons = {}
             for i, island in ipairs(courseField.islands) do
                 local islandBoundary = self:_getAsVertices(island.rootBoundary.boundaryLine)

@@ -119,8 +119,9 @@ function AIParameterSettingList:generateValues(values, texts, min, max, inc, uni
 	inc = inc or 1
 	precision = precision or 2
 	for i=min, max, inc do 
-		table.insert(values, i)
 		local value = MathUtil.round(i, precision)
+		if value == 0 then value = 0 end
+		table.insert(values, value)
 		local text = unit and AIParameterSettingList.UNITS_TEXTS[unit] and AIParameterSettingList.UNITS_TEXTS[unit](value, precision - 1) or tostring(value)
 		table.insert(texts, text)
 	end
@@ -251,6 +252,7 @@ function AIParameterSettingList:validateTexts()
 		local fixedTexts = {}
 		for ix, value in ipairs(self.values) do 
 			local value = MathUtil.round(value, precision)
+			if value == 0 then value = 0 end
 			local text = unitStrFunc(value, precision - 1)
 			fixedTexts[ix] = text
 		end
@@ -396,7 +398,7 @@ function AIParameterSettingList:setFloatValue(value, epsilon, noEventSend)
 	local failed = setValueInternal(self, value, function(a, b)
 		epsilon = epsilon or self.data.incremental or 0.1
 		if a == nil or b == nil then return false end
-		return a > b - epsilon / 2 and a <= b + epsilon / 2 end)
+		return a > b - epsilon / 2 and a <= b + epsilon / 2 + 1e-9 end)
 	if not failed and not noEventSend then
 		self:raiseDirtyFlag()
 	end
@@ -448,13 +450,13 @@ function AIParameterSettingList:setDefault(noEventSend)
 		if self.vehicle then 
 			for i, object in ipairs(self.vehicle:getChildVehicles()) do 
 				local value = g_vehicleConfigurations:get(object, configName)
-				if value then 
+				if value ~= nil then 
 					if tonumber(value) then 
 						self:setFloatValue(value, nil, noEventSend)
 					else
 						self:setValue(value, noEventSend)
 					end
-					self:debug("set to default: %s from vehicle configuration: (%s|%s)", value, CpUtil.getName(object), configName)
+					self:debug("set to default: %s from vehicle configuration: (%s|%s)", tostring(value), CpUtil.getName(object), configName)
 					return
 				end
 			end
@@ -478,9 +480,9 @@ function AIParameterSettingList:setDefault(noEventSend)
 end
 
 --- Resets the setting value back to the loaded value, if it's possible.
-function AIParameterSettingList:resetToLoadedValue()
+function AIParameterSettingList:resetToLoadedValue(noEventSend)
 	if self.loadedValue ~= nil then 
-		self:setFloatValue(self.loadedValue)
+		self:setFloatValue(self.loadedValue, nil, noEventSend)
 		self:debug("Resetting value to loaded value: %s", tostring(self:getValue()))
 	end
 end
@@ -497,10 +499,10 @@ function AIParameterSettingList:getValue()
 	if g_currentMission and not g_currentMission.missionDynamicInfo.isMultiplayer and self:getIsExpertModeSetting()
 		and not g_Courseplay.globalSettings.expertModeActive:getValue() then 
 		
-		if self.data.default then 
+		if self.data.default ~= nil then 
 			return self.data.default
 		end
-		if self.data.defaultBool then 
+		if self.data.defaultBool ~= nil then 
 			return self.data.defaultBool
 		end
 		return self.values[1]

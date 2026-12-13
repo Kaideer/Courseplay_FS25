@@ -624,8 +624,36 @@ HeadlandCornerTurnManeuver = CpObject(TurnManeuver)
 -- corner, lower implements there.
 ------------------------------------------------------------------------
 ---@param turnContext TurnContext
+--- Compute straight pull-ahead distance after a headland corner arc.
+--- Sharp corners with long towed rigs benefit from extra forward straightening
+--- room (up to 2.5 * steeringLength + forwardBuffer) so the first straight reverse
+--- lands within alignment tolerance without an extra pull-forward/reverse cycle.
+function HeadlandCornerTurnManeuver.getPullAheadDistance(steeringLength, cornerAngleDeg, compact)
+    local buf = TurnManeuver.forwardBuffer or 3
+    if not steeringLength or steeringLength <= 0 then
+        return buf
+    end
+    local factor = 2.0
+    if not compact and type(cornerAngleDeg) == 'number' then
+        local absAngle = math.abs(cornerAngleDeg)
+        if absAngle > 60 then
+            local t = math.min(1, (absAngle - 60) / 35)
+            factor = 2.0 + 0.5 * t
+        end
+    end
+    return factor * steeringLength + buf
+end
+
+---@param vehicle table
+---@param turnContext TurnContext
+---@param vehicleDirectionNode number
+---@param turningRadius number
+---@param workWidth number
+---@param reversingWorkTool boolean
+---@param steeringLength number
+---@param compactPullAhead boolean|nil if true, keep compact 2*steeringLength pull-ahead
 function HeadlandCornerTurnManeuver:init(vehicle, turnContext, vehicleDirectionNode, turningRadius, workWidth,
-                                         reversingWorkTool, steeringLength)
+                                         reversingWorkTool, steeringLength, compactPullAhead)
     TurnManeuver.init(self, vehicle, turnContext, vehicleDirectionNode, turningRadius, workWidth, steeringLength)
     self.debugPrefix = '(HeadlandTurn): '
     self:debug('Start generating')
@@ -633,7 +661,8 @@ function HeadlandCornerTurnManeuver:init(vehicle, turnContext, vehicleDirectionN
     local fromPoint, toPoint = {}, {}
 
     local useToolNode = reversingWorkTool and steeringLength > 0 and AIUtil.canBackStraight(vehicle)
-    local corner = turnContext:createCorner(vehicle, self.turningRadius, useToolNode)
+    local entry = turnContext.smartEntry
+    local corner = turnContext:createCorner(vehicle, self.turningRadius, useToolNode or entry ~= nil)
     -- Forward curvature depends on the steering axle, but in reverse PPC
     -- follows the tool's own reverser node, sometimes metres behind that axle.
     local reverseOffset = self.steeringLength
@@ -643,6 +672,14 @@ function HeadlandCornerTurnManeuver:init(vehicle, turnContext, vehicleDirectionN
         local distance = node and ImplementUtil.getDistanceToImplementNode(vehicleDirectionNode, tool, node)
         if distance and distance < 0 then
             reverseOffset = -distance
+        end
+    elseif AIUtil.getReverserNode and localToLocal then
+        local node = AIUtil.getReverserNode(vehicle, nil, true)
+        if node and node ~= 0 then
+            local _, _, dz = localToLocal(node, vehicleDirectionNode, 0, 0, 0)
+            if dz and dz < 0 then
+                reverseOffset = math.max(reverseOffset, -dz)
+            end
         end
     end
 
@@ -667,15 +704,20 @@ function HeadlandCornerTurnManeuver:init(vehicle, turnContext, vehicleDirectionN
     local startDir = corner:getArcStart()
     local stopDir = corner:getArcEnd()
     self:generateTurnCircle(centerForward, startDir, stopDir, self.turningRadius, self.direction * -1, true)
+    local lastArc = #self.waypoints
     TurnManeuver.addTurnControl(self.waypoints, fromIx, toIx, TurnManeuver.CHANGE_TO_FWD_WHEN_REACHED, changeToFwdIx)
 
-    -- Drive forward until our implement reaches the circle end and a bit more so it is hopefully aligned with the tractor
-    -- and we can start reversing more or less straight.
-    fromPoint = corner:getPointAtDistanceFromArcEnd((2 * self.steeringLength + self.forwardBuffer) * 0.2)
-    toPoint = corner:getPointAtDistanceFromArcEnd(2 * self.steeringLength + self.forwardBuffer)
-    self:debug("from ( %.2f %.2f ), to ( %.2f %.2f)", fromPoint.x, fromPoint.z, toPoint.x, toPoint.z)
+    -- Drive forward until our implement reaches the circle end and enough extra
+    -- straight distance so long towed rigs arrive aligned for a single clean reverse.
+    local pullAheadLength = HeadlandCornerTurnManeuver.getPullAheadDistance(
+            self.steeringLength, turnContext and turnContext.directionChangeDeg, compactPullAhead)
+    fromPoint = corner:getPointAtDistanceFromArcEnd(pullAheadLength * 0.2)
+    toPoint = corner:getPointAtDistanceFromArcEnd(pullAheadLength)
+    self:debug("from ( %.2f %.2f ), to ( %.2f %.2f) pullAhead=%.1f", fromPoint.x, fromPoint.z, toPoint.x, toPoint.z, pullAheadLength)
 
-    fromIx, toIx = self:generateStraightSection(fromPoint, toPoint, false, false, 0, true)
+    -- A smart reverse is checked from the exact pull-ahead target. Omitting
+    -- that vertex would switch the tractor up to a waypoint interval early.
+    fromIx, toIx = self:generateStraightSection(fromPoint, toPoint, false, false, 0, entry == nil)
     TurnManeuver.addTurnControl(self.waypoints, fromIx, toIx, TurnManeuver.CHANGE_DIRECTION_WHEN_ALIGNED, true)
     local pullAhead = toPoint
 
@@ -690,9 +732,15 @@ function HeadlandCornerTurnManeuver:init(vehicle, turnContext, vehicleDirectionN
     local finishZ = startZ - turnContext.frontMarkerDistance
     self.tractorLegs = {
         firstReverse = firstReverse, arcStart = startDir, firstForward = changeToFwdIx,
-        lastForward = toIx, pullAhead = pullAhead, exitAngle = corner:getEndAngleDeg(),
-        finish = corner:getPointAtDistanceFromCornerEnd(finishZ)
+        lastArc = lastArc, lastForward = toIx, pullAhead = pullAhead, exitAngle = corner:getEndAngleDeg(),
+        finish = entry and entry.full or corner:getPointAtDistanceFromCornerEnd(finishZ),
+        entry = entry, arcEnd = fromPoint, reverseOffset = reverseOffset
     }
+    if entry then
+        corner:delete()
+        self:setEntryShortening(0)
+        return
+    end
     toPoint = corner:getPointAtDistanceFromCornerEnd(finishZ - self.reverseBuffer - reverseOffset)
 
     self:generateStraightSection(fromPoint, toPoint, true, true, self.reverseBuffer)
@@ -701,6 +749,61 @@ function HeadlandCornerTurnManeuver:init(vehicle, turnContext, vehicleDirectionN
     self.waypoints[#self.waypoints].lowerImplement = true
     self.course = Course(vehicle, self.waypoints, true)
     corner:delete()
+end
+
+function HeadlandCornerTurnManeuver:getSmartEntryTrackingTail()
+    local radius = self.vehicle and self.vehicle.maxTurningRadius
+    if type(radius) ~= 'number' or radius <= 0 or radius ~= radius then
+        radius = (type(self.turningRadius) == 'number' and self.turningRadius > 0 and self.turningRadius == self.turningRadius)
+                and self.turningRadius or 6
+    end
+    local shortLookahead = math.max(2, math.min(radius, 6) / 2)
+    -- PurePursuitController adapts lookAheadDistance up to 2 * baseLookAheadDistance with CTE.
+    -- Keep real interior waypoints beyond the stopped rear reference so PPC stays active and
+    -- never triggers MODE_LAST_WP or entryLimit before the tractor reaches legs.finish.
+    return math.max(TurnManeuver.reverseBuffer,
+            shortLookahead * 2 + TurnManeuver.wpDistance + CpSmartTurnEntry.brakeMargin)
+end
+
+--- Rebuild only the final tracking leg, before installing the course or at
+--- the stopped direction change. All preceding waypoint/control indices stay
+--- valid. PPC controls the rear reference, while the stop is a tractor pose.
+function HeadlandCornerTurnManeuver:setEntryShortening(distance)
+    local legs = self.tractorLegs
+    local entry = legs.entry
+    local dx, dz = math.sin(entry.yaw), math.cos(entry.yaw)
+    if entry.extension and not legs.extended then
+        -- Preserve all preceding controls and the original arc. Only the
+        -- final straight and its corresponding reverse reference move.
+        for i = #self.waypoints, legs.lastForward + 1, -1 do self.waypoints[i] = nil end
+        local p, n = legs.pullAhead, math.ceil(entry.extension / TurnManeuver.wpDistance)
+        for i = 1, n do
+            local d = entry.extension*i/n
+            self:addWaypoint(p.x+d*dx, p.z+d*dz, false, false)
+        end
+        legs.lastForward, legs.extended = #self.waypoints, true
+        legs.pullAhead = {x=p.x+entry.extension*dx, z=p.z+entry.extension*dz}
+    end
+    entry.shortening = distance
+    legs.finish = {x = entry.full.x + distance * dx, z = entry.full.z + distance * dz}
+    local switch = self.waypoints[legs.lastForward]
+    if (switch.x - legs.finish.x) * dx + (switch.z - legs.finish.z) * dz + CpSmartTurnEntry.brakeMargin < 0.1 then
+        self.course = nil
+        return nil
+    end
+    -- Keep PPC on interior waypoints all the way through the stop at legs.finish.
+    -- Actual stopping and clearance remain governed solely by legs.finish and live sweep.
+    local extension = legs.reverseOffset + self:getSmartEntryTrackingTail()
+    local endpoint = {x = legs.finish.x - extension * dx, z = legs.finish.z - extension * dz}
+    for i = #self.waypoints, legs.lastForward + 1, -1 do self.waypoints[i] = nil end
+    local from = {x = switch.x - dx * legs.reverseOffset, z = switch.z - dz * legs.reverseOffset}
+    if (from.x - endpoint.x) * dx + (from.z - endpoint.z) * dz < 0.1 then
+        self.course = nil
+        return nil
+    end
+    self:generateStraightSection(from, endpoint, true, true)
+    self.course = Course(self.vehicle, self.waypoints, true)
+    return self.course
 end
 
 AlignmentCourse = CpObject(TurnManeuver)

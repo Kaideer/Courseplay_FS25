@@ -81,6 +81,13 @@ function CpCourseGeneratorSettings:getSettingsTable()
     return spec.settings
 end
 
+-- Only an absent selector (e.g. legacy settings) implies a full-field request.
+-- The selected scope applies to new generation, not to an already saved course.
+function CpCourseGeneratorSettings.getWorkScope(settings)
+    if not settings or not settings.workScope then return CpCourseGeneratorSettings.WORK_SCOPE_FULL end
+    return settings.workScope:getValue()
+end
+
 --- Gets all vine settings.
 ---@return table
 function CpCourseGeneratorSettings:getCpVineSettings()
@@ -212,7 +219,7 @@ end
 
 --- Apply automatic measurements after everything is loaded.
 function CpCourseGeneratorSettings:onLoadFinished()
-    CpCourseGeneratorSettings.setAutomaticWorkWidthAndOffset(self)
+    CpCourseGeneratorSettings.setAutomaticWorkWidthAndOffset(self, nil, true)
     refreshTurningRadius(self, CpCourseGeneratorSettings.getSpec(self))
 end
 
@@ -243,6 +250,7 @@ function CpCourseGeneratorSettings:onReadStream(streamId, connection)
     if connection:getIsServer() then
         spec.requiredTurningRadius = streamReadFloat32(streamId)
         updateTurningRadiusTexts(spec)
+        CpCourseGeneratorSettings.refreshHeadlandEstimate(self)
     end
 end
 
@@ -269,6 +277,7 @@ function CpCourseGeneratorSettings:onReadUpdateStream(streamId, timestamp, conne
         local spec = CpCourseGeneratorSettings.getSpec(self)
         spec.requiredTurningRadius = streamReadFloat32(streamId)
         updateTurningRadiusTexts(spec)
+        CpCourseGeneratorSettings.refreshHeadlandEstimate(self)
     end
 end
 
@@ -351,12 +360,8 @@ end
 Sprayer.onSprayTypeChange = Utils.appendedFunction(Sprayer.onSprayTypeChange,
     CpCourseGeneratorSettings.onSprayTypeChanged)
 
-function CpCourseGeneratorSettings:setAutomaticWorkWidthAndOffset()
-    local spec = CpCourseGeneratorSettings.getSpec(self)  
-    local width, offset, _, _ = WorkWidthUtil.getAutomaticWorkWidthAndOffset(self)
-    spec.workWidth:refresh()
-    spec.workWidth:setFloatValue(width, nil, true)
-    self:getCpSettings().toolOffsetX:setFloatValue(offset, nil, true)
+function CpCourseGeneratorSettings:setAutomaticWorkWidthAndOffset(setting, noEventSend)
+    CpVehicleSettings.updateAutomaticWorkWidthAndOffset(self, nil, noEventSend)
 end
 
 -- Only an explicit reset changes the manual value. Never round the automatic radius
@@ -557,13 +562,13 @@ function CpCourseGeneratorSettings:consoleCommandPrintSetting(name)
         CpUtil.info("Not entered a valid vehicle!")
         return
     end
-    local spec = CpCourseGeneratorSettings.getSpec(self) 
+    local spec = CpCourseGeneratorSettings.getSpec(vehicle) 
     if not spec then 
         CpUtil.infoVehicle(vehicle, "has no course generator settings!")
         return
     end
     if name == nil then 
-        CpUtil.infoVehicle(vehicle,"%d Course generator settings printed", tostring(spec.settings))
+        CpUtil.infoVehicle(vehicle,"%d Course generator settings printed", #spec.settings)
         return
     end
     local num = tonumber(name)

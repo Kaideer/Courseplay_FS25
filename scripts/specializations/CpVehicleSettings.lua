@@ -21,6 +21,10 @@ function CpVehicleSettings.initSpecialization()
     --- New xml schema for settings
     CpSettingsUtil.registerXmlSchema(schema, 
         "vehicles.vehicle(?)" .. CpVehicleSettings.KEY .. CpVehicleSettings.SETTINGS_KEY .. "(?)")
+    for _, suffix in ipairs({'', CpVehicleSettings.SETTINGS_KEY}) do
+        schema:register(XMLValueType.STRING, "vehicles.vehicle(?)" .. CpVehicleSettings.KEY ..
+                suffix .. "(?)#boundaryMode", "Turn boundary mode for turnOnField")
+    end
    
     --- MP vehicle user settings
 
@@ -83,6 +87,60 @@ function CpVehicleSettings:getSettingsTable()
     return spec.settings
 end
 
+--- Accept a legacy switch as well as the three-way selector. Only an
+--- explicit off-field choice may grant unrestricted off-field turning.
+---@return string 'strict', 'smart' or 'outside'
+function CpVehicleSettings.getTurnBoundaryMode(settings)
+    local setting = settings and settings.turnOnField
+    if type(setting) == 'table' then
+        if setting.getBoundaryMode then return setting:getBoundaryMode() end
+        if setting.getValue then setting = setting:getValue() end
+    end
+    return setting == false and 'outside' or 'strict'
+end
+
+-- Accept the original boolean settings too. Older controllers do not have
+-- a Smart mode, and a saved false must never fall through to the default.
+local function smartTiming(setting)
+    return setting == nil or (type(setting) == 'table' and setting.isSmart ~= nil and setting:isSmart())
+end
+
+local function timingValue(setting)
+    if type(setting) == 'boolean' then return setting end
+    return setting == nil or setting:getValue() ~= false
+end
+
+function CpVehicleSettings.isSmartRaise(settings)
+    return smartTiming(settings and settings.raiseImplementLate)
+end
+
+function CpVehicleSettings.isSmartLower(settings)
+    return smartTiming(settings and settings.lowerImplementEarly)
+end
+
+function CpVehicleSettings.raiseLate(settings)
+    return timingValue(settings and settings.raiseImplementLate)
+end
+
+function CpVehicleSettings.lowerEarly(settings)
+    return timingValue(settings and settings.lowerImplementEarly)
+end
+
+-- Read the assembled rig after attach/detach has settled. Tool configuration
+-- supplies a Smart fallback only. Keep both selected modes across tool changes.
+local function refreshTimingPreferences(vehicle, spec)
+    local function refresh(setting)
+        local value = g_vehicleConfigurations:getRecursively(vehicle, setting.data.vehicleConfiguration)
+        local preferred = value ~= false
+        if (setting.configuredValue ~= false) ~= preferred then
+            setting.configuredValue = preferred
+            if vehicle:getIsSynchronized() then setting:raiseDirtyFlag() end
+        end
+    end
+    refresh(spec.raiseImplementLate)
+    refresh(spec.lowerImplementEarly)
+end
+
 function CpVehicleSettings:onPreLoad(savegame)
     self.spec_cpVehicleSettings = self["spec_" .. CpVehicleSettings.SPEC_NAME]
     local spec = self.spec_cpVehicleSettings
@@ -112,12 +170,14 @@ function CpVehicleSettings:onUpdate()
         spec.toolOffsetX:resetToLoadedValue()
         spec.bunkerSiloWorkWidth:resetToLoadedValue()
         spec.baleCollectorOffset:resetToLoadedValue()
-        spec.raiseImplementLate:resetToLoadedValue()
-        spec.lowerImplementEarly:resetToLoadedValue()
-        spec.bunkerSiloWorkWidth:resetToLoadedValue()
         spec.loadingShovelHeightOffset:resetToLoadedValue()
         -- for vehicles with a non-attached pipe
         CpVehicleSettings.setPipeOffset(self)
+    end
+    if self.isServer and (not spec.finishedFirstUpdate or
+            (spec.timingUpdateLoop and spec.timingUpdateLoop ~= g_updateLoopIndex)) then
+        spec.timingUpdateLoop = nil
+        refreshTimingPreferences(self, spec)
     end
     spec.finishedFirstUpdate = true
     CpVehicleSettings.updatePendingWorkWidth(self)
@@ -137,13 +197,10 @@ function CpVehicleSettings:onStateChange(state, data)
         end
     elseif state == VehicleStateChange.ATTACH then
         CpCourseGeneratorSettings.requestTurningRadiusUpdate(self)
-        CpVehicleSettings.setAutomaticWorkWidthAndOffset(self)
-        CpVehicleSettings.setAutomaticBunkerSiloWorkWidth(self)
+        spec.timingUpdateLoop = g_updateLoopIndex
+        CpVehicleSettings.updateAutomaticWorkWidthAndOffset(self, nil, true)
+        CpVehicleSettings.updateAutomaticBunkerSiloWorkWidth(self, nil, true)
         CpVehicleSettings.setAutomaticBaleCollectorOffset(self)
-        CpVehicleSettings.setFromVehicleConfiguration(self, data.attachedVehicle, 
-            spec.raiseImplementLate, 'raiseLate')
-        CpVehicleSettings.setFromVehicleConfiguration(self, data.attachedVehicle, 
-            spec.lowerImplementEarly, 'lowerEarly')
         CpVehicleSettings.setFromVehicleConfiguration(self, data.attachedVehicle, 
             spec.bunkerSiloWorkWidth, 'workingWidth')
         CpVehicleSettings.setFromVehicleConfiguration(self, data.attachedVehicle, 
@@ -152,13 +209,9 @@ function CpVehicleSettings:onStateChange(state, data)
         spec.needsRefresh = true
     elseif state == VehicleStateChange.DETACH then
         CpCourseGeneratorSettings.requestTurningRadiusUpdate(self)
-        CpVehicleSettings.setAutomaticWorkWidthAndOffset(self, data.attachedVehicle)
-        CpVehicleSettings.setAutomaticBunkerSiloWorkWidth(self, data.attachedVehicle)
-        
-        CpVehicleSettings.resetToDefault(self, data.attachedVehicle, spec.raiseImplementLate, 
-            'raiseLate', false)
-        CpVehicleSettings.resetToDefault(self, data.attachedVehicle, spec.lowerImplementEarly, 
-            'lowerEarly', false)
+        spec.timingUpdateLoop = g_updateLoopIndex
+        CpVehicleSettings.updateAutomaticWorkWidthAndOffset(self, data.attachedVehicle, true)
+        CpVehicleSettings.updateAutomaticBunkerSiloWorkWidth(self, data.attachedVehicle, true)
         spec.needsRefresh = true
     end
 end
@@ -204,12 +257,22 @@ function CpVehicleSettings:updatePendingWorkWidth()
     end
 end
 
-function CpVehicleSettings:setAutomaticWorkWidthAndOffset(ignoreObject)
+function CpVehicleSettings:updateAutomaticWorkWidthAndOffset(ignoreObject, noEventSend)
     local spec = self.spec_cpVehicleSettings
     local width, offset = WorkWidthUtil.getAutomaticWorkWidthAndOffset(self, nil, ignoreObject)
-    self:getCourseGeneratorSettings().workWidth:refresh()
-    self:getCourseGeneratorSettings().workWidth:setFloatValue(width, nil, true)
-    spec.toolOffsetX:setFloatValue(offset, nil, true)
+    local workWidthSetting = self:getCourseGeneratorSettings().workWidth
+    workWidthSetting:refresh()
+    if width <= 0 then
+        width = self.size and self.size.width or workWidthSetting.data.min
+    end
+    local clampedWidth = CpMathUtil.clamp(width, workWidthSetting.data.min, workWidthSetting.data.max)
+    workWidthSetting:setFloatValue(clampedWidth, nil, noEventSend)
+    local clampedOffset = CpMathUtil.clamp(offset or 0, spec.toolOffsetX.data.min, spec.toolOffsetX.data.max)
+    spec.toolOffsetX:setFloatValue(clampedOffset, nil, noEventSend)
+end
+
+function CpVehicleSettings:setAutomaticWorkWidthAndOffset(setting, noEventSend)
+    CpVehicleSettings.updateAutomaticWorkWidthAndOffset(self, nil, noEventSend)
 end
 
 function CpVehicleSettings:onReadStream(streamId, connection)
@@ -331,7 +394,7 @@ end
 ---@param vehicleConfigurationName string name of the setting in the vehicle configuration XML
 function CpVehicleSettings:setFromVehicleConfiguration(object, setting, vehicleConfigurationName)
     local value = g_vehicleConfigurations:get(object, vehicleConfigurationName)
-    if self.isServer and value then
+    if self.isServer and value ~= nil then
         CpUtil.debugVehicle(CpDebug.DBG_IMPLEMENTS, self, '%s: setting configured %s to %s',
                 CpUtil.getName(object), vehicleConfigurationName, tostring(value))
         if type(value) == 'number' then
@@ -350,7 +413,7 @@ end
 ---@param defaultValue any default value to reset the setting to
 function CpVehicleSettings:resetToDefault(object, setting, vehicleConfigurationName, defaultValue)
     local value = g_vehicleConfigurations:get(object, vehicleConfigurationName)
-    if self.isServer and value then
+    if self.isServer and value ~= nil then
         CpUtil.debugVehicle(CpDebug.DBG_IMPLEMENTS, self, '%s: resetting to default %s to %s',
                 CpUtil.getName(object), vehicleConfigurationName, tostring(defaultValue))
         if type(defaultValue) == 'number' then
@@ -450,10 +513,18 @@ function CpVehicleSettings:areCombineUnloaderSettingsVisible()
     return self:getCanStartCpCombineUnloader()
 end
 
-function CpVehicleSettings:setAutomaticBunkerSiloWorkWidth(ignoreObject)
+function CpVehicleSettings:updateAutomaticBunkerSiloWorkWidth(ignoreObject, noEventSend)
     local spec = self.spec_cpVehicleSettings
     local width = WorkWidthUtil.getAutomaticWorkWidthAndOffset(self, nil, ignoreObject)
-    spec.bunkerSiloWorkWidth:setFloatValue(width, nil, true)
+    if width <= 0 then
+        width = self.size and self.size.width or spec.bunkerSiloWorkWidth.data.min
+    end
+    local clampedWidth = CpMathUtil.clamp(width, spec.bunkerSiloWorkWidth.data.min, spec.bunkerSiloWorkWidth.data.max)
+    spec.bunkerSiloWorkWidth:setFloatValue(clampedWidth, nil, noEventSend)
+end
+
+function CpVehicleSettings:setAutomaticBunkerSiloWorkWidth(setting, noEventSend)
+    CpVehicleSettings.updateAutomaticBunkerSiloWorkWidth(self, nil, noEventSend)
 end
 
 function CpVehicleSettings:isBaleCollectorOffsetVisible()
@@ -579,7 +650,7 @@ function CpVehicleSettings:consoleCommandPrintSetting(name)
         return
     end
     if name == nil then 
-        CpUtil.infoVehicle(vehicle,"%d Vehicle settings printed", tostring(spec.settings))
+        CpUtil.infoVehicle(vehicle,"%d Vehicle settings printed", #spec.settings)
         return
     end
     local num = tonumber(name)

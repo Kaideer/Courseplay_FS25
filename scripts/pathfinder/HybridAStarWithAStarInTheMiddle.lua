@@ -7,9 +7,12 @@
 HybridAStarWithAStarInTheMiddle = CpObject(PathfinderInterface)
 
 ---@param yieldAfter number coroutine yield after so many iterations (number of iterations in one update loop)
+---@param maxIterations number|nil maximum iterations per phase
 ---@param mustBeAccurate boolean must be accurately find the goal position/angle (optional)
 ---@param analyticSolver AnalyticSolver the analytic solver the use (optional)
-function HybridAStarWithAStarInTheMiddle:init(vehicle, yieldAfter, maxIterations, mustBeAccurate, analyticSolver)
+---@param yieldMs number|nil per-frame yield time slice in ms (optional)
+---@param maxTimeMs number|nil total wall-time budget in ms shared across all phases (optional)
+function HybridAStarWithAStarInTheMiddle:init(vehicle, yieldAfter, maxIterations, mustBeAccurate, analyticSolver, yieldMs, maxTimeMs)
     self.name = 'HybridAStarWithAStarInTheMiddle'
     self.vehicle = vehicle
     -- path generation phases
@@ -20,12 +23,23 @@ function HybridAStarWithAStarInTheMiddle:init(vehicle, yieldAfter, maxIterations
     self.hybridRange = 20 -- default range around start/goal to use hybrid A *
     self.yieldAfter = yieldAfter or 100
     self.maxIterations = maxIterations
+    self.yieldMs = yieldMs and math.max(1, yieldMs) or HybridAStar.defaultYieldMs
+    self.maxTimeMs = maxTimeMs
+    self.budget = maxTimeMs ~= nil and { elapsedMs = 0, maxTimeMs = maxTimeMs } or nil
     -- the only reason we have a separate instance for start and end is to be able to draw the nodes after
     -- the pathfinding is done for debug purposes
-    self.startHybridAStarPathfinder = HybridAStar(vehicle, self.yieldAfter, maxIterations, mustBeAccurate)
+    self.startHybridAStarPathfinder = HybridAStar(vehicle, self.yieldAfter, maxIterations, mustBeAccurate, self.yieldMs, maxTimeMs, self.budget)
     self.middlePathfinder = self:getFastPathfinder()
-    self.endHybridAStarPathfinder = HybridAStar(vehicle, self.yieldAfter, maxIterations, mustBeAccurate)
+    if self.middlePathfinder and self.middlePathfinder.setBudget then
+        self.middlePathfinder:setBudget(self.yieldMs, maxTimeMs, self.budget)
+    end
+    self.endHybridAStarPathfinder = HybridAStar(vehicle, self.yieldAfter, maxIterations, mustBeAccurate, self.yieldMs, maxTimeMs, self.budget)
     self.analyticSolver = analyticSolver
+end
+
+function HybridAStarWithAStarInTheMiddle:isTimeBudgetExhausted()
+    return self.budget ~= nil and self.budget.maxTimeMs ~= nil and self.budget.maxTimeMs > 0 and
+            (self.budget.elapsedMs or 0) >= self.budget.maxTimeMs
 end
 
 function HybridAStarWithAStarInTheMiddle:getFastPathfinder()
@@ -46,6 +60,9 @@ end
 --- rear axle of the trailer), can be nil
 ---@return PathfinderResult
 function HybridAStarWithAStarInTheMiddle:start(start, goal, turnRadius, allowReverse, constraints, hitchLength)
+    if self.budget then
+        self.budget.elapsedMs = 0
+    end
     self.startNode, self.goalNode = State3D.copy(start), State3D.copy(goal)
     self.originalStartNode = State3D.copy(self.startNode)
     self.turnRadius, self.allowReverse, self.hitchLength = turnRadius, allowReverse, hitchLength
@@ -82,6 +99,7 @@ function HybridAStarWithAStarInTheMiddle:findPathFromStartToMiddle()
     self.coroutine = coursePlayCoroutine.create(self.startHybridAStarPathfinder.run)
     self.currentPathfinder = self.startHybridAStarPathfinder
     local goal = State3D(self.middlePath[1].x, self.middlePath[1].y, (self.middlePath[2] - self.middlePath[1]):heading())
+    goal:setTrailerHeading(self.middlePath[1].tTrailer or goal.t)
     return self:resume(self.startNode, goal, self.turnRadius, self.allowReverse, self.constraints, self.hitchLength)
 end
 
@@ -99,6 +117,14 @@ end
 --- The resume() of this pathfinder is more complicated as it handles essentially three separate pathfinding runs
 ---@return PathfinderResult
 function HybridAStarWithAStarInTheMiddle:resume(...)
+    if self:isTimeBudgetExhausted() then
+        self:debug('Pathfinder time budget %.0f ms reached (elapsed %.0f ms)',
+                self.budget.maxTimeMs, self.budget.elapsedMs)
+        self.coroutine = nil
+        return PathfinderResult(true, nil, false,
+                self.currentPathfinder and self.currentPathfinder:getHighestDistance() or 0,
+                self.constraints)
+    end
     local ok, result = coursePlayCoroutine.resume(self.coroutine, self.currentPathfinder, ...)
     if not ok then
         print(result.done)
@@ -123,6 +149,12 @@ function HybridAStarWithAStarInTheMiddle:resume(...)
             self.constraints:resetStrictMode()
             if not result.path then
                 self:debug('First pass: no path found')
+                return PathfinderResult(true, nil, result.goalNodeInvalid, self.currentPathfinder:getHighestDistance(),
+                        self.constraints)
+            end
+            if self:isTimeBudgetExhausted() then
+                self:debug('Pathfinder time budget %.0f ms reached after fast pass (elapsed %.0f ms)',
+                        self.budget.maxTimeMs, self.budget.elapsedMs)
                 return PathfinderResult(true, nil, result.goalNodeInvalid, self.currentPathfinder:getHighestDistance(),
                         self.constraints)
             end
@@ -159,6 +191,12 @@ function HybridAStarWithAStarInTheMiddle:resume(...)
                 -- append middle to start
                 for i = 1, #self.middlePath do
                     table.insert(self.path, self.middlePath[i])
+                end
+                if self:isTimeBudgetExhausted() then
+                    self:debug('Pathfinder time budget %.0f ms reached after start-to-middle pass (elapsed %.0f ms)',
+                            self.budget.maxTimeMs, self.budget.elapsedMs)
+                    return PathfinderResult(true, nil, result.goalNodeInvalid, self.currentPathfinder:getHighestDistance(),
+                            self.constraints)
                 end
                 return self:findPathFromMiddleToEnd()
             else
@@ -247,10 +285,12 @@ HybridAStarWithPathInTheMiddle = CpObject(HybridAStarWithAStarInTheMiddle)
 ---@param path State3D[] path to use in the middle part
 ---@param mustBeAccurate boolean must be accurately find the goal position/angle (optional)
 ---@param analyticSolver AnalyticSolver the analytic solver the use (optional)
-function HybridAStarWithPathInTheMiddle:init(vehicle, yieldAfter, path, mustBeAccurate, analyticSolver)
+---@param yieldMs number|nil per-frame yield time slice in ms (optional)
+---@param maxTimeMs number|nil total wall-time budget in ms shared across all phases (optional)
+function HybridAStarWithPathInTheMiddle:init(vehicle, yieldAfter, path, mustBeAccurate, analyticSolver, yieldMs, maxTimeMs)
     self.vehicle = vehicle
     self.path = path
-    HybridAStarWithAStarInTheMiddle.init(self, vehicle, yieldAfter, 10000, mustBeAccurate, analyticSolver)
+    HybridAStarWithAStarInTheMiddle.init(self, vehicle, yieldAfter, 10000, mustBeAccurate, analyticSolver, yieldMs, maxTimeMs)
     self.name = 'HybridAStarWithPathInTheMiddle'
 end
 

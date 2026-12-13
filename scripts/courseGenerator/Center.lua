@@ -200,17 +200,17 @@ end
 --- We drive around small islands, making sure to drive a complete circle around them when the course first
 --- crosses them.
 ---@param circle boolean when true, make a full circle on the other polygon, else just go around and continue
-function Center:bypassSmallIsland(islandHeadlandPolygon, circle)
+function Center:bypassSmallIsland(islandHeadlandPolygon, circle, guardPolygon)
     local thisIslandCircled = not circle
     -- first the up/down rows in each block ...
     for _, block in ipairs(self.blocks) do
-        thisIslandCircled = block:bypassSmallIsland(islandHeadlandPolygon, not thisIslandCircled) or thisIslandCircled
+        thisIslandCircled = block:bypassSmallIsland(islandHeadlandPolygon, not thisIslandCircled, guardPolygon) or thisIslandCircled
     end
     -- and then we have those connecting paths between the blocks
     for _, connectingPath in ipairs(self.connectingPaths) do
         if #connectingPath > 1 then
             thisIslandCircled = CourseGenerator.FieldworkCourseHelper.bypassSmallIsland(connectingPath, self.context,
-                    islandHeadlandPolygon, 1, not thisIslandCircled) or thisIslandCircled
+                    islandHeadlandPolygon, 1, not thisIslandCircled, guardPolygon) or thisIslandCircled
         end
     end
     return thisIslandCircled

@@ -34,6 +34,7 @@ AIDriveStrategyDriveToFieldWorkStart.myStates = {
     DRIVING_TO_WORK_START = {},
     WORK_START_REACHED = {},
     NO_APPROACH = {},
+    REPLAN_APPROACH = {},
 }
 
 -- minimum distance to the target when this strategy is even used
@@ -48,6 +49,7 @@ function AIDriveStrategyDriveToFieldWorkStart:init(task, job)
     self.debugChannel = CpDebug.DBG_FIELDWORK
     self.prepareTimeout = 0
     self.emergencyBrake = CpTemporaryObject(true)
+    self.approachRetries = 0
 end
 
 function AIDriveStrategyDriveToFieldWorkStart:delete()
@@ -66,7 +68,20 @@ function AIDriveStrategyDriveToFieldWorkStart:initializeImplementControllers(veh
 end
 
 function AIDriveStrategyDriveToFieldWorkStart:start(course, startIx, jobParameters)
+    if not CpDemandSession.validate(self.vehicle, course) then
+        self:startCourse(course, startIx)
+        self.invalidScope = true
+        self.state = self.states.NO_APPROACH
+        return
+    end
     self:updateFieldworkOffset(course)
+    if not course.cpDemandScope and course:getMultiTools() == 1 then
+        local ok, reader = pcall(CpDemandSession.readerForWork, self.vehicle, course)
+        if ok and reader then
+            local prepared, record = pcall(CpDemandSession.prepareFull, self.vehicle, course, reader)
+            if prepared and record then self.survey, self.surveyReader = record, reader end
+        end
+    end
     --- Saves the course start position, so it can be given to the job instance.
     local x, _, z = course:getWaypointPosition(startIx)
     self.startPosition = {x = x, z = z}
@@ -93,6 +108,10 @@ function AIDriveStrategyDriveToFieldWorkStart:start(course, startIx, jobParamete
 end
 
 function AIDriveStrategyDriveToFieldWorkStart:update(dt)
+    if self.survey and (self.survey.surveyIx or 1) <= self.survey.count then
+        if not self.surveyReader:isCurrent() then self.survey = nil
+        else self.survey:survey(self.surveyReader, 64) end
+    end
     AIDriveStrategyCourse.update(self, dt)
     self:updateImplementControllers(dt)
     if CpDebug:isChannelActive(CpDebug.DBG_FIELDWORK, self.vehicle) then
@@ -103,12 +122,35 @@ function AIDriveStrategyDriveToFieldWorkStart:update(dt)
 end
 
 function AIDriveStrategyDriveToFieldWorkStart:getDriveData(dt, vX, vY, vZ)
+    if self.job.smartResumeActive and self.state ~= self.states.WORK_START_REACHED then
+        local ix = self.ppc:getLastPassedWaypointIx() or 0
+        local watch = self.transferWatch
+        if not watch or self.frozen or self:isBeingHeld() or watch.state ~= self.state or
+                watch.course ~= self.ppc:getCourse() or ix > watch.ix then
+            self.transferWatch = {state=self.state, ix=ix, course=self.ppc:getCourse(), since=g_time}
+        elseif g_time - watch.since > 60000 then
+            self:info('Smart resume approach stalled, retaining original checkpoint')
+            self.pathfinderController:cancel()
+            self.state = self.states.NO_APPROACH
+        end
+    end
+    if self.state == self.states.REPLAN_APPROACH then
+        self:setMaxSpeed(0)
+        local gx, _, gz = self.ppc:getGoalPointPosition()
+        if not self.frozen and not self:isBeingHeld() and AIUtil.isStopped(self.vehicle) then
+            local course, ix = self:getRememberedCourseAndIx()
+            self.state = self.states.INITIAL
+            self.pathfinderController:reset()
+            self:startCourseWithPathfinding(course, ix)
+        end
+        return gx, gz, true, 0, 100
+    end
     -- Failure may have been reported synchronously during setAIVehicle().
     -- Do not tear down the task while it is still being installed.
     if self.state == self.states.NO_APPROACH then
         local gx, _, gz = self.ppc:getGoalPointPosition()
         self:setMaxSpeed(0)
-        self.vehicle:stopCurrentAIJob(AIMessageCpErrorNoPathFound.new())
+        self.vehicle:stopCurrentAIJob(self.invalidScope and AIMessageCpDemandChanged.new() or AIMessageCpErrorNoPathFound.new())
         return gx, gz, true, 0, 100
     end
     self:updateLowFrequencyImplementControllers()
@@ -153,6 +195,17 @@ function AIDriveStrategyDriveToFieldWorkStart:getDriveData(dt, vX, vY, vZ)
     end
 
     self:checkProximitySensors(moveForwards)
+    if self.state == self.states.DRIVING_TO_WORK_START then
+        self.motionGuard = self.motionGuard or CpFieldMotionGuard(self)
+        -- The entire rig can still be on the road when the tractor is
+        -- close to the field. Transfer keeps physical protection. The
+        -- field worker takes over the final run-in before any lowering.
+        if self.motionGuard:update(moveForwards) then
+            self.approachRetries = self.approachRetries + 1
+            self.state = self.approachRetries <= 2 and self.states.REPLAN_APPROACH or self.states.NO_APPROACH
+            self.motionGuard:reset()
+        end
+    end
 
     return gx, gz, moveForwards, self.maxSpeed, 100
 end
@@ -209,7 +262,7 @@ function AIDriveStrategyDriveToFieldWorkStart:onPathfindingFinished(controller, 
     if success then 
         course:adjustForTowedImplements(2)
     else
-        if AIUtil.getFirstReversingImplementWithWheels(self.vehicle, true) then
+        if self.job.smartResumeActive or self.approachRetries > 0 or AIUtil.getFirstReversingImplementWithWheels(self.vehicle, true) then
             -- An unchecked Dubins loop is unsafe when the path to the trailer's
             -- staging point was just rejected by collision detection.
             self.state = self.states.NO_APPROACH
@@ -236,6 +289,11 @@ end
 ---@param wasLastRetry boolean
 ---@param currentRetryAttempt number
 function AIDriveStrategyDriveToFieldWorkStart:onPathfindingFailed(controller, lastContext, wasLastRetry, currentRetryAttempt)
+    if self.job.smartResumeActive then
+        lastContext:mustBeAccurate(true)
+        controller:retry(lastContext)
+        return
+    end
     self:debug('Failed to find a path, trying with a reduced off-field penalty and no fruit avoidance again')
     lastContext:offFieldPenalty(PathfinderContext.defaultOffFieldPenalty / 2):ignoreFruit(true):ignoreFruitHeaps()
     controller:retry(lastContext)
@@ -266,6 +324,11 @@ function AIDriveStrategyDriveToFieldWorkStart.giantsTurnOnFix(vehicle, superFunc
     local rootVehicle = vehicle.rootVehicle
     if not rootVehicle.getIsCpActive or not rootVehicle:getIsCpActive() then 
         return superFunc(vehicle, ...)
+    end
+    local job = rootVehicle:getJob()
+    if job and job.smartResumeActive and not job.fieldWorkTask.isRunning then
+        if select(1, ...) == false then return superFunc(vehicle, ...) end
+        return
     end
     if rootVehicle.getIsCpDriveToFieldWorkActive and rootVehicle:getIsCpDriveToFieldWorkActive() then 
         return

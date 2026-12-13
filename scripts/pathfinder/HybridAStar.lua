@@ -471,8 +471,15 @@ function HybridAStar.PenaltyCache:get(node, constraints)
     local x, y, t = self:getNodeIndexes(node)
     local cachedPenalty = self.nodes[x] and self.nodes[x][y]
     if cachedPenalty == nil then
-        cachedPenalty = constraints:getNodePenalty(node)
+        if constraints.getStaticNodePenalty then
+            cachedPenalty = constraints:getStaticNodePenalty(node)
+        else
+            cachedPenalty = constraints:getNodePenalty(node)
+        end
         self:add(node, cachedPenalty)
+    end
+    if constraints.getHeadingNodePenalty then
+        return cachedPenalty + constraints:getHeadingNodePenalty(node)
     end
     return cachedPenalty
 end
@@ -489,11 +496,17 @@ end
 
 --- A reasonable default maximum iterations that works for the majority of our use cases
 HybridAStar.defaultMaxIterations = 40000
+--- Default per-frame yield slice in milliseconds for legacy callers
+HybridAStar.defaultYieldMs = 20
 
+---@param vehicle table
 ---@param yieldAfter number
 ---@param maxIterations number
 ---@param mustBeAccurate boolean|nil
-function HybridAStar:init(vehicle, yieldAfter, maxIterations, mustBeAccurate)
+---@param yieldMs number|nil per-frame time slice in ms (clamped >= 1, default 20)
+---@param maxTimeMs number|nil optional total wall-time budget in ms across all yields
+---@param budget table|nil optional shared { elapsedMs = 0, maxTimeMs = number|nil } across phases
+function HybridAStar:init(vehicle, yieldAfter, maxIterations, mustBeAccurate, yieldMs, maxTimeMs, budget)
     self.name = 'HybridAStar'
     self.logger = Logger(self.name, Logger.level.error, CpDebug.DBG_PATHFINDER)
     self.vehicle = vehicle
@@ -502,6 +515,12 @@ function HybridAStar:init(vehicle, yieldAfter, maxIterations, mustBeAccurate)
     self.yieldAfter = yieldAfter or 200
     self.maxIterations = maxIterations or HybridAStar.defaultMaxIterations
     self.mustBeAccurate = mustBeAccurate
+    self.yieldMs = yieldMs and math.max(1, yieldMs) or HybridAStar.defaultYieldMs
+    self.budget = budget
+    self.maxTimeMs = (budget and budget.maxTimeMs) or maxTimeMs
+    self.elapsedMs = 0
+    self.timedOut = false
+    self.timerActive = false
     self.path = {}
     self.iterations = 0
     -- state space resolution
@@ -516,6 +535,51 @@ function HybridAStar:init(vehicle, yieldAfter, maxIterations, mustBeAccurate)
     -- the same two parameters are used to discretize the continuous state space
     self.analyticSolverEnabled = true
     self.ignoreValidityAtStart = true
+end
+
+---@param yieldMs number|nil per-frame yield slice in ms (clamped >= 1)
+---@param maxTimeMs number|nil total wall-time budget in ms
+---@param budget table|nil optional shared { elapsedMs = 0, maxTimeMs = number|nil } across phases
+function HybridAStar:setBudget(yieldMs, maxTimeMs, budget)
+    if yieldMs ~= nil then
+        self.yieldMs = math.max(1, yieldMs)
+    end
+    if budget ~= nil then
+        self.budget = budget
+        self.maxTimeMs = budget.maxTimeMs
+    elseif maxTimeMs ~= nil then
+        self.maxTimeMs = maxTimeMs
+        self.budget = nil
+    else
+        self.maxTimeMs = nil
+        self.budget = nil
+    end
+end
+
+function HybridAStar:getTotalElapsedMs(sliceMs)
+    local base = self.budget and (self.budget.elapsedMs or 0) or (self.elapsedMs or 0)
+    return base + (sliceMs or 0)
+end
+
+function HybridAStar:getMaxTimeMs()
+    if self.budget and self.budget.maxTimeMs ~= nil then
+        return self.budget.maxTimeMs
+    end
+    return self.maxTimeMs
+end
+
+function HybridAStar:recordElapsedMs(sliceMs)
+    if sliceMs and sliceMs > 0 then
+        self.elapsedMs = (self.elapsedMs or 0) + sliceMs
+        if self.budget then
+            self.budget.elapsedMs = (self.budget.elapsedMs or 0) + sliceMs
+        end
+    end
+end
+
+function HybridAStar:isTimeBudgetExhausted(sliceMs)
+    local maxTimeMs = self:getMaxTimeMs()
+    return maxTimeMs ~= nil and maxTimeMs > 0 and self:getTotalElapsedMs(sliceMs) >= maxTimeMs
 end
 
 function HybridAStar:getMotionPrimitives(turnRadius, allowReverse)
@@ -546,6 +610,20 @@ end
 --- rear axle of the trailer), can be nil
 ---@return PathfinderResult
 function HybridAStar:initRun(start, goal, turnRadius, allowReverse, constraints, hitchLength)
+    local initTimer = openIntervalTimer()
+    local function finishInit(result)
+        local initMs = readIntervalTimerMs(initTimer) or 0
+        closeIntervalTimer(initTimer)
+        self:recordElapsedMs(initMs)
+        return result
+    end
+    self.elapsedMs = 0
+    self.timedOut = false
+    self.goalNodeInvalid = false
+    self.iterations = 0
+    self.expansions = 0
+    self.yields = 0
+    self.iterationsSinceYield = 0
     self:debug('Start %s pathfinding between %s and %s', self.name, tostring(start), tostring(goal))
     self:debug('  turnRadius = %.1f, allowReverse: %s', turnRadius, tostring(allowReverse))
     self.goal = goal
@@ -575,10 +653,10 @@ function HybridAStar:initRun(start, goal, turnRadius, allowReverse, constraints,
     -- ignore trailer for the first check, we don't know its heading anyway
     if not constraints:isValidNode(goal, true) then
         self:debug('Goal node is invalid, abort pathfinding.')
-        return PathfinderResult(true, nil, true)
+        return finishInit(PathfinderResult(true, nil, true))
     end
 
-    if not constraints:isValidAnalyticSolutionNode(goal, true) then
+    if not constraints:isValidAnalyticSolutionNode(goal, true, true) then
         -- goal node is invalid (for example in fruit), does not make sense to try analytic solutions
         self.goalNodeInvalid = true
         self:debug('Goal node is invalid for analytical path.')
@@ -590,7 +668,7 @@ function HybridAStar:initRun(start, goal, turnRadius, allowReverse, constraints,
         if self:isPathValid(analyticPath) then
             self:debug('Found collision free analytic path (%s) from start to goal', pathType)
             CourseGenerator.addDebugPolyline(Polyline(analyticPath))
-            return PathfinderResult(true, analyticPath, self.goalNodeInvalid)
+            return finishInit(PathfinderResult(true, analyticPath, self.goalNodeInvalid))
         end
         self:debug('Length of analytic solution is %.1f', analyticSolutionLength)
     end
@@ -599,10 +677,13 @@ function HybridAStar:initRun(start, goal, turnRadius, allowReverse, constraints,
     self.distanceToGoal = start.h
     start:insert(self.openList)
 
-    self.iterations = 0
-    self.expansions = 0
-    self.yields = 0
     self.initialized = true
+    finishInit()
+    if self:isTimeBudgetExhausted(0) then
+        self.timedOut = true
+        self:debug('Pathfinder time budget %.0f ms reached at iteration %d', self:getMaxTimeMs(), self.iterations)
+        return self:finishRun(true, nil)
+    end
     return PathfinderResult(false)
 end
 
@@ -612,29 +693,60 @@ function HybridAStar:finishRun(result, path)
     if self.constraints then
         self.constraints:showStatistics()
     end
-    closeIntervalTimer(self.timer)
+    if self.timerActive then
+        local sliceMs = readIntervalTimerMs(self.timer) or 0
+        self:recordElapsedMs(sliceMs)
+        closeIntervalTimer(self.timer)
+        self.timer = nil
+        self.timerActive = false
+    end
     return PathfinderResult(result, path, self.goalNodeInvalid)
 end
 
 --- Reentry-safe pathfinder runner
 ---@return PathfinderResult
 function HybridAStar:run(start, goal, turnRadius, allowReverse, constraints, hitchLength)
+    local frameOverheadMs = 0
     if not self.initialized then
+        local beforeMs = self:getTotalElapsedMs(0)
         local result = self:initRun(start, goal, turnRadius, allowReverse, constraints, hitchLength)
+        frameOverheadMs = math.max(0, self:getTotalElapsedMs(0) - beforeMs)
         if result.done then
             return result
         end
+        if frameOverheadMs >= self.yieldMs then
+            self.yields = self.yields + 1
+            return PathfinderResult(false)
+        end
     end
+    if self:isTimeBudgetExhausted(0) then
+        self.timedOut = true
+        self:debug('Pathfinder time budget %.0f ms reached at iteration %d', self:getMaxTimeMs(), self.iterations)
+        return self:finishRun(true, nil)
+    end
+    self.iterationsSinceYield = 0
     self.timer = openIntervalTimer()
+    self.timerActive = true
+    local yieldMs = self.yieldMs or HybridAStar.defaultYieldMs
     while self.openList:size() > 0 and self.iterations < self.maxIterations do
-        -- yield after the configured iterations or after 20 ms
-        self.iterationsSinceYield = self.iterationsSinceYield + 1
-        if (self.iterationsSinceYield % self.yieldAfter == 0 or readIntervalTimerMs(self.timer) > 20) then
+        local sliceMs = readIntervalTimerMs(self.timer) or 0
+        if self:isTimeBudgetExhausted(sliceMs) then
+            self.timedOut = true
+            self:debug('Pathfinder time budget %.0f ms reached at iteration %d', self:getMaxTimeMs(), self.iterations)
+            return self:finishRun(true, nil)
+        end
+        -- yield after the configured iterations or configured per-frame time slice
+        if self.iterationsSinceYield > 0 and
+                (self.iterationsSinceYield >= self.yieldAfter or (frameOverheadMs + sliceMs) >= yieldMs) then
+            self:recordElapsedMs(sliceMs)
             self.yields = self.yields + 1
             closeIntervalTimer(self.timer)
+            self.timer = nil
+            self.timerActive = false
             -- if we had the coroutine package, we would coursePlayCoroutine.yield(false) here
             return PathfinderResult(false)
         end
+        self.iterationsSinceYield = self.iterationsSinceYield + 1
         -- pop lowest cost node from queue
         ---@type State3D
         local pred = State3D.pop(self.openList)
@@ -671,7 +783,7 @@ function HybridAStar:run(start, goal, turnRadius, allowReverse, constraints, hit
                 if succ:equals(self.goal, self.deltaPosGoal, self.deltaThetaGoal) then
                     succ.pred = succ.pred
                     self:debug('Successor at the goal (%d).', self.iterations)
-                    self:debug('%s', succ)
+                    self:debug('%s', tostring(succ))
                     return self:finishRun(true, self:rollUpPath(succ, self.goal))
                 end
 
@@ -751,8 +863,17 @@ function HybridAStar:isPathValid(path)
     if not path or #path < 2 then
         return false
     end
+    local guard = self.constraints and self.constraints.boundaryGuard
+    local hasCoarse = guard and guard.checkPoseCoarse ~= nil
+    if hasCoarse then
+        for i, n in ipairs(path) do
+            if guard:checkPoseCoarse(n) ~= true then
+                return false
+            end
+        end
+    end
     for i, n in ipairs(path) do
-        if not self.constraints:isValidAnalyticSolutionNode(n, true) then
+        if not self.constraints:isValidAnalyticSolutionNode(n, true, false, hasCoarse) then
             return false
         end
     end
@@ -782,7 +903,10 @@ end
 
 ---@return number|nil the furthest the pathfinder got from the start
 function HybridAStar:getHighestDistance()
-    return self.nodes and self.nodes.highestDistance
+    if self.nodes and self.nodes.highestDistance > -math.huge then
+        return self.nodes.highestDistance
+    end
+    return 0
 end
 
 function HybridAStar:printOpenList(openList)
